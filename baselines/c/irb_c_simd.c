@@ -10,6 +10,7 @@
 
 #include <arm_neon.h>
 #include <fcntl.h>
+#include <float.h>
 #include <math.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -274,20 +275,46 @@ static inline float64x2_t v_phi_inv(float64x2_t p) {
     return vbslq_f64(flip, vnegq_f64(z), z);
 }
 
+static inline int open_output_safe(
+    const char *out_path,
+    const struct stat *st_in,
+    size_t out_size,
+    int *out_fd_p,
+    uint8_t **out_base_p
+) {
+    int out_fd = open(out_path, O_RDWR | O_CREAT, 0644);
+    if (out_fd < 0) return 7;
+    struct stat st_out;
+    if (fstat(out_fd, &st_out) != 0) {
+        close(out_fd);
+        return 7;
+    }
+    if (st_in->st_dev == st_out.st_dev && st_in->st_ino == st_out.st_ino) {
+        close(out_fd);
+        return 3;
+    }
+    if (ftruncate(out_fd, 0) != 0 || ftruncate(out_fd, (off_t)out_size) != 0) {
+        close(out_fd);
+        return 7;
+    }
+    uint8_t *out_base = mmap(NULL, out_size, PROT_READ | PROT_WRITE, MAP_SHARED, out_fd, 0);
+    if (out_base == MAP_FAILED) {
+        close(out_fd);
+        return 7;
+    }
+    *out_fd_p = out_fd;
+    *out_base_p = out_base;
+    return 0;
+}
+
 int main(int argc, char **argv) {
     if (argc != 3) return 1;
 
     int in_fd = open(argv[1], O_RDONLY);
     if (in_fd < 0) return 2;
 
-    struct stat st_in, st_out;
+    struct stat st_in;
     if (fstat(in_fd, &st_in) != 0) { close(in_fd); return 2; }
-    if (stat(argv[2], &st_out) == 0) {
-        if (st_in.st_dev == st_out.st_dev && st_in.st_ino == st_out.st_ino) {
-            close(in_fd);
-            return 3;
-        }
-    }
     if (st_in.st_size < 64) { close(in_fd); return 4; }
 
     size_t in_size = (size_t)st_in.st_size;
@@ -310,13 +337,16 @@ int main(int argc, char **argv) {
         }
         const double *z_in = in_d, *p_in = in_d + n, *xe_in = in_d + 2 * n, *xl_in = in_d + 3 * n;
         for (uint64_t i = 0; i < n; i++) {
-            if (p_in[i] <= 0.0 || p_in[i] >= 1.0 || xl_in[i] <= 0.0) return 6;
+            if (p_in[i] < DBL_MIN || p_in[i] >= 1.0 || xe_in[i] > 709.0 || xl_in[i] < DBL_MIN) return 6;
         }
-        int out_fd = open(argv[2], O_RDWR | O_CREAT | O_TRUNC, 0644);
-        if (out_fd < 0) return 7;
-        if (ftruncate(out_fd, (off_t)in_size) != 0) { close(out_fd); return 7; }
-        uint8_t *out_base = mmap(NULL, in_size, PROT_READ | PROT_WRITE, MAP_SHARED, out_fd, 0);
-        if (out_base == MAP_FAILED) { close(out_fd); return 7; }
+        int out_fd = -1;
+        uint8_t *out_base = NULL;
+        int orc = open_output_safe(argv[2], &st_in, in_size, &out_fd, &out_base);
+        if (orc != 0) {
+            munmap((void *)in_base, in_size);
+            close(in_fd);
+            return orc;
+        }
         double *out_d = (double *)(out_base + 64);
         double *o_phi = out_d, *o_pinv = out_d + n, *o_exp = out_d + 2 * n, *o_log = out_d + 3 * n;
 
@@ -361,6 +391,7 @@ int main(int argc, char **argv) {
     if (n == 0 || n > MAX_EXPOSURES) return 4;
     if (s == 0 || s > MAX_SCENARIOS) return 4;
     if ((flags & ~0xFu) != 0u) return 4;
+    if ((flags & 0x2u) != 0u && (flags & 0x1u) == 0u) return 4;
     if (!is_finite_f64(confidence) || confidence < 0.5 || confidence >= 1.0) return 4;
     if (!is_finite_f64(floor_pct) || floor_pct < 0.0 || floor_pct > 1.0) return 4;
     if (64ULL + (uint64_t)s * 24ULL + n * 56ULL != (uint64_t)in_size) return 4;
@@ -392,17 +423,23 @@ int main(int argc, char **argv) {
 
     int summary_only = (flags & 0x8u) != 0;
     size_t out_size = (size_t)(64ULL + (uint64_t)s * 40ULL + (summary_only ? 0ULL : n * 32ULL));
-    int out_fd = open(argv[2], O_RDWR | O_CREAT | O_TRUNC, 0644);
-    if (out_fd < 0) return 7;
-    if (ftruncate(out_fd, (off_t)out_size) != 0) { close(out_fd); return 7; }
-    uint8_t *out_base = mmap(NULL, out_size, PROT_READ | PROT_WRITE, MAP_SHARED, out_fd, 0);
-    if (out_base == MAP_FAILED) { close(out_fd); return 7; }
+    int out_fd = -1;
+    uint8_t *out_base = NULL;
+    int orc = open_output_safe(argv[2], &st_in, out_size, &out_fd, &out_base);
+    if (orc != 0) {
+        munmap((void *)in_base, in_size);
+        close(in_fd);
+        return orc;
+    }
 
     double *scen_out = (double *)(out_base + 64);
-    double *out_R = (double *)(out_base + 64 + (size_t)s * 40);
-    double *out_K = out_R + n;
-    double *out_EL = out_K + n;
-    double *out_RWA = out_EL + n;
+    double *out_R = NULL, *out_K = NULL, *out_EL = NULL, *out_RWA = NULL;
+    if (!summary_only) {
+        out_R = (double *)(out_base + 64 + (size_t)s * 40);
+        out_K = out_R + n;
+        out_EL = out_K + n;
+        out_RWA = out_EL + n;
+    }
 
     const float64x2_t v_inv1me50 = vdupq_n_f64(1.0 / (1.0 - exp(-50.0)));
     const float64x2_t v_inv1me35 = vdupq_n_f64(1.0 / (1.0 - exp(-35.0)));
@@ -427,6 +464,7 @@ int main(int argc, char **argv) {
         total_sa_rwa += ead_arr[ie] * sa_arr[ie];
     }
 
+    uint64_t valid_mask = ~0ULL;
     for (uint32_t si = 0; si < s; si++) {
         float64x2_t v_pm = vdupq_n_f64(pd_mult[si]);
         float64x2_t v_lm = vdupq_n_f64(lgd_mult[si]);
@@ -446,12 +484,12 @@ int main(int argc, char **argv) {
                 v_s = vld1q_f64(s_arr + i);
                 v_cls = vld1q_u64(cls_arr + i);
             } else {
-                v_pd = (float64x2_t){pd_arr[i], 0.12};
-                v_lgd = (float64x2_t){lgd_arr[i], 0.0};
+                v_pd = vdupq_n_f64(pd_arr[i]);
+                v_lgd = vdupq_n_f64(lgd_arr[i]);
                 v_ead = (float64x2_t){ead_arr[i], 0.0};
-                v_m = (float64x2_t){m_arr[i], 2.5};
-                v_s = (float64x2_t){s_arr[i], 50.0};
-                v_cls = (uint64x2_t){cls_arr[i], 0ULL};
+                v_m = vdupq_n_f64(m_arr[i]);
+                v_s = vdupq_n_f64(s_arr[i]);
+                v_cls = vdupq_n_u64(cls_arr[i]);
             }
 
             v_pd = vminq_f64(vmulq_f64(v_pd, v_pm), vdupq_n_f64(1.0 - 1e-12));
@@ -468,6 +506,12 @@ int main(int argc, char **argv) {
                 lf = vbslq_f64(vceqq_u64(v_cls, vdupq_n_u64(4)), vdupq_n_f64(0.50), lf);
                 lf = vbslq_f64(vceqq_u64(v_cls, vdupq_n_u64(5)), vdupq_n_f64(0.30), lf);
                 v_lgd = vmaxq_f64(v_lgd, lf);
+            }
+            {
+                float64x2_t v_dmin = vdupq_n_f64(DBL_MIN);
+                uint64x2_t pd_ok = vcgeq_f64(v_pd, v_dmin);
+                valid_mask &= vgetq_lane_u64(pd_ok, 0) & vgetq_lane_u64(pd_ok, 1);
+                v_pd = vmaxq_f64(v_pd, v_dmin);
             }
 
             uint64x2_t m_mort = vceqq_u64(v_cls, vdupq_n_u64(3));
@@ -490,9 +534,12 @@ int main(int argc, char **argv) {
                 v_R = rc;
                 float64x2_t b = vfmsq_f64(vdupq_n_f64(0.11852), vdupq_n_f64(0.05478), v_log(v_pd));
                 b = vmulq_f64(b, b);
+                float64x2_t mat_den = vbslq_f64(m_ret, vdupq_n_f64(1.0), vfmsq_f64(vdupq_n_f64(1.0), vdupq_n_f64(1.5), b));
+                uint64x2_t md_ok = vcgtq_f64(mat_den, vdupq_n_f64(0.0));
+                valid_mask &= vgetq_lane_u64(md_ok, 0) & vgetq_lane_u64(md_ok, 1);
                 float64x2_t mw = vdivq_f64(
                     vfmaq_f64(vdupq_n_f64(1.0), vsubq_f64(v_m, vdupq_n_f64(2.5)), b),
-                    vfmsq_f64(vdupq_n_f64(1.0), vdupq_n_f64(1.5), b));
+                    mat_den);
                 v_mat = vbslq_f64(m_ret, vdupq_n_f64(1.0), mw);
             }
             v_R = vbslq_f64(m_mort, vdupq_n_f64(0.15), v_R);
@@ -508,6 +555,10 @@ int main(int argc, char **argv) {
                 vfmaq_f64(v_phi_inv(v_pd), vsqrtq_f64(v_R), v_phi_inv_a),
                 vsqrtq_f64(vsubq_f64(vdupq_n_f64(1.0), v_R)));
             float64x2_t v_K = vmulq_f64(vmulq_f64(vsubq_f64(v_phi(z), v_pd), v_lgd), v_mat);
+            {
+                uint64x2_t k_ok = vandq_u64(vcgezq_f64(v_K), vcleq_f64(v_K, vdupq_n_f64(DBL_MAX)));
+                valid_mask &= vgetq_lane_u64(k_ok, 0) & vgetq_lane_u64(k_ok, 1);
+            }
             float64x2_t v_EL = vmulq_f64(vmulq_f64(v_pd, v_lgd), v_ead);
             float64x2_t v_RWA = vmulq_f64(vmulq_f64(v_K, v_scale), v_ead);
 
@@ -532,6 +583,14 @@ int main(int argc, char **argv) {
         double tot_irb = vaddvq_f64(acc_irb);
         double floored = floor_pct * total_sa_rwa;
         if (tot_irb > floored) floored = tot_irb;
+        if (valid_mask != ~0ULL ||
+            !is_finite_f64(total_ead) || !is_finite_f64(tot_el) ||
+            !is_finite_f64(tot_irb) || !is_finite_f64(total_sa_rwa) ||
+            !is_finite_f64(floored)) {
+            munmap(out_base, out_size); close(out_fd);
+            munmap((void *)in_base, in_size); close(in_fd);
+            return 6;
+        }
         scen_out[si * 5 + 0] = total_ead;
         scen_out[si * 5 + 1] = tot_el;
         scen_out[si * 5 + 2] = tot_irb;

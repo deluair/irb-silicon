@@ -33,7 +33,8 @@ SOURCE_URL = (
     "pdfs/hsbc-holdings-plc/260225-pillar-3-disclosures-at-31-december-2025.pdf"
 )
 
-# (1-indexed PDF page, portfolio label, CRE31 asset_class_id, default SME sales EURm, SA risk weight benchmark)
+# (1-indexed PDF page, portfolio label, CRE31 asset_class_id, assumed SME sales EURm, illustrative SA risk weight benchmark)
+# NOTE: sme_sales_eur_m and sa_rw_benchmark are modeling assumptions stored alongside extracted CR6 fields.
 PORTFOLIO_PAGES = [
     (57, "AIRB_Corporate_Other", 0, 50.0, 1.00),
     (56, "AIRB_Corporate_SME", 1, 25.0, 0.85),
@@ -42,6 +43,12 @@ PORTFOLIO_PAGES = [
     (60, "AIRB_Retail_QRRE", 4, 50.0, 0.75),
     (62, "AIRB_Retail_Other_NonSME", 5, 50.0, 0.75),
 ]
+
+# Required inventory that MUST exist and match in data/manifest.json (fail closed if any omitted)
+REQUIRED_MANIFEST_FILES = (
+    "data/raw/hsbc_pillar3_2025.pdf",
+    "data/hsbc_cr6.csv",
+)
 
 # Non-overlapping leaf PD bands in UK/EU CR6 tables (excludes parent rollups:
 # 0.00 to <0.15, 0.75 to <2.50, 2.50 to <10.00, 10.00 to <100.00)
@@ -202,7 +209,7 @@ def extract_cr6() -> list[dict]:
 
 def write_manifest() -> None:
     files = {}
-    for rel in ["data/raw/hsbc_pillar3_2025.pdf", "data/hsbc_cr6.csv"]:
+    for rel in REQUIRED_MANIFEST_FILES:
         p = ROOT / rel
         if not p.exists():
             raise FileNotFoundError(f"Cannot pin missing file: {p}")
@@ -243,7 +250,18 @@ def verify_manifest() -> int:
         print("FAIL: manifest 'files' mapping is empty or invalid", file=sys.stderr)
         return 1
 
+    missing_req = [rel for rel in REQUIRED_MANIFEST_FILES if rel not in files]
+    if missing_req:
+        print(
+            f"FAIL: manifest is missing required pinned file(s): {', '.join(missing_req)}",
+            file=sys.stderr,
+        )
+        return 1
+
     for rel, meta in files.items():
+        if not isinstance(meta, dict):
+            print(f"FAIL: invalid metadata object for {rel}", file=sys.stderr)
+            return 1
         p = ROOT / rel
         if not p.exists():
             print(f"FAIL: missing pinned file {rel}", file=sys.stderr)
@@ -261,37 +279,48 @@ def verify_manifest() -> int:
             return 1
         print(f"VERIFIED: {rel} ({actual_size:,} B, sha256={actual_hash[:16]}...)")
 
-    print(f"PASS: all {len(files)} manifest files verified.")
+    print(f"PASS: all {len(files)} required manifest files verified.")
     return 0
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="HSBC Pillar 3 CR6 data manager")
-    ap.add_argument(
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument(
         "--verify",
         action="store_true",
         help="Read-only SHA-256 verification against data/manifest.json (default)",
     )
-    ap.add_argument(
+    mode.add_argument(
         "--download",
         action="store_true",
-        help="Download HSBC 2025 Pillar 3 PDF, extract CR6 CSV, and update manifest",
+        help="Download HSBC 2025 Pillar 3 PDF and extract CR6 CSV (verifies existing manifest unless --update-manifest is set)",
     )
-    ap.add_argument(
+    mode.add_argument(
         "--extract",
         action="store_true",
-        help="Extract CR6 CSV from existing raw PDF and update manifest",
+        help="Extract CR6 CSV from existing raw PDF (verifies existing manifest unless --update-manifest is set)",
+    )
+    ap.add_argument(
+        "--update-manifest",
+        action="store_true",
+        help="Explicitly rewrite data/manifest.json hashes (only allowed with --download or --extract)",
     )
     args = ap.parse_args()
+
+    if args.update_manifest and not (args.download or args.extract):
+        ap.error("--update-manifest requires --download or --extract (cannot combine with --verify)")
 
     if args.download:
         download_pdf()
         extract_cr6()
-        write_manifest()
+        if args.update_manifest:
+            write_manifest()
         return verify_manifest()
     if args.extract:
         extract_cr6()
-        write_manifest()
+        if args.update_manifest:
+            write_manifest()
         return verify_manifest()
     return verify_manifest()
 

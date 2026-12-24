@@ -66,7 +66,7 @@ def make_benchmark_chart(data: dict) -> None:
 
     # --- Panel A: 9M-Eval Stress Sweep Throughput ---
     labels = [
-        f"Raw ARM64+NEON\n({arm_bytes/1024:.1f} KB, 0 libc)",
+        f"Raw ARM64+NEON\n({arm_bytes/1024:.2f} KiB, 0 libc)",
         "NEON-C\n(clang -O3)",
         "Scalar-C\n(-fno-vectorize)",
         "Python\n(NumPy + SciPy)",
@@ -130,7 +130,7 @@ def make_benchmark_chart(data: dict) -> None:
     ax2.set_xticks(x)
     ax2.set_xticklabels([short_names[p] for p in order], fontsize=8.5)
     ax2.set_ylabel("Risk-Weighted Assets ($ Billions)", fontsize=9.5)
-    ax2.set_title("HSBC 31 Dec 2025 CR6 Performing Book ($921.2B EAD)", fontsize=11, fontweight="bold", pad=12, color=TEXT)
+    ax2.set_title("HSBC 31 Dec 2025: 6 Selected AIRB Portfolios ($921.2B EAD)", fontsize=10.5, fontweight="bold", pad=12, color=TEXT)
     ax2.grid(axis="y", linestyle="--", alpha=0.55, zorder=0)
     ax2.spines["top"].set_visible(False)
     ax2.spines["right"].set_visible(False)
@@ -243,7 +243,7 @@ def make_header_image(data: dict) -> None:
 
     # Clean technical stat pills (no premature audit text!)
     pills = [
-        (f"{arm_sz/1024:.1f} KB Mach-O", "#238636"),
+        (f"{arm_sz/1024:.2f} KiB Mach-O", "#238636"),
         ("0 libc / libm", "#1f6feb"),
         (f"{neon_cnt} NEON .2d", "#8957e5"),
         (f"{rate:.1f} M evals/s", "#9e6a03"),
@@ -260,8 +260,8 @@ def make_header_image(data: dict) -> None:
         draw.text((px + 12, py + 7), text, fill="#ffffff", font=f_pill)
         px += bw + 12
 
-    draw.text((50, 326), "Exact FP64 Cody erfc + Acklam-Halley Phi^-1 (< 1e-14 rel err)", fill="#c9d1d9", font=f_meta)
-    draw.text((50, 352), "Reconciled on HSBC Holdings plc 31 Dec 2025 Pillar 3 CR6 ($921.2B EAD)", fill="#8b949e", font=f_meta)
+    draw.text((50, 326), "IEEE-754 FP64 Cody erfc + Acklam-Halley Phi^-1 (< 1e-14 rel err)", fill="#c9d1d9", font=f_meta)
+    draw.text((50, 352), "HSBC 31 Dec 2025 Pillar 3 CR6: 6 Selected AIRB Portfolios ($921.2B EAD)", fill="#8b949e", font=f_meta)
 
     img.save(OUT_HEADER, format="JPEG", quality=93, optimize=True)
     tmp_png.unlink(missing_ok=True)

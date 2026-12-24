@@ -4,11 +4,11 @@
 
 # irb-silicon
 
-**Zero-dependency raw Apple Silicon ARM64+NEON Mach-O engine for BCBS CRE31 (Basel III Final Reforms) Internal Ratings-Based (IRB / ASRF) credit risk capital requirements.**
+**Raw Apple Silicon ARM64+NEON Mach-O engine for BCBS CRE31 (Basel III Final Reforms) Internal Ratings-Based (IRB / ASRF) credit risk capital requirements.**
 
-A standalone Python-to-ARM64 compiler (`compiler/emit_irb.py`) emits a **16,752-byte** Apple Silicon Mach-O executable (`dist/irb_arm64`) with **zero libc/libm imports** (`nm -u` empty, `rc=0`), **266 genuine NEON `.2d` FP64 SIMD opcodes**, custom IEEE-754 FP64 transcendental and Normal distribution kernels (`< 1e-14` relative error vs 50-digit `mpmath`), and direct Darwin `svc #0x80` syscalls.
+A standalone Python-to-ARM64 compiler (`compiler/emit_irb.py`) emits a **16,752-byte (`16.36 KiB`)** Apple Silicon Mach-O executable (`dist/irb_arm64`) with **zero libc/libm symbol imports** (`nm -u` empty, `rc=0`; the Mach-O retains a standard `LC_LOAD_DYLIB` command for `/usr/lib/libSystem.B.dylib` as required by macOS `dyld`, with zero imported symbols), **276 genuine NEON `.2d` FP64 SIMD opcodes**, custom IEEE-754 FP64 transcendental and Normal distribution kernels (`< 1e-14` relative error vs 50-digit `mpmath`), and direct Darwin `svc #0x80` syscalls.
 
-> **2026 Regulatory Scope Notice:** On **2026-12-10**, the US Federal Reserve, OCC, and FDIC finalized the US capital rule (effective **2028-01-01**) eliminating internal models (IRB and AMA) for US credit and operational risk. Accordingly, `irb-silicon` implements **BCBS CRE31 (Basel III Final Reforms)** as adopted across **EU (CRR3), UK (PRA Basel 3.1), and Basel Committee jurisdictions**, and reconciles directly against **UK/EU Pillar 3 disclosures** (HSBC Holdings plc 31 December 2025 UK CR6) — **not** future post-2028 US capital rules.
+> **2026 Regulatory Scope Notice:** On **2026-12-10**, the US Federal Reserve, OCC, and FDIC finalized the US capital rule (effective **2028-01-01**) eliminating internal models (IRB and AMA) for US credit and operational risk. Accordingly, `irb-silicon` implements **BCBS CRE31 (Basel III Final Reforms)** as adopted across **EU (CRR3), UK (PRA Basel 3.1), and Basel Committee jurisdictions**, and reconciles against **UK/EU Pillar 3 disclosures** (HSBC Holdings plc 31 December 2025 UK CR6) — **not** future post-2028 US capital rules.
 
 ---
 
@@ -18,39 +18,48 @@ A standalone Python-to-ARM64 compiler (`compiler/emit_irb.py`) emits a **16,752-
   <img src="assets/irb_benchmark.png" alt="irb-silicon 9M-Eval Stress Sweep Benchmark and HSBC 31 Dec 2025 CR6 Reconciliation" width="100%">
 </p>
 
-### 1. Interleaved Performance Benchmarks (Apple M4, Single Core)
+### 1. Interleaved Performance Benchmarks (Apple M5, `macOS 27.3.1`, Single-Threaded)
 
-All binaries execute the exact same algorithm, binary SoA I/O format (`IRB1` -> `IRBO`), input validation, and hardware timer boundaries (`CNTVCT_EL0` / live `CNTFRQ_EL0`, overflow-safe integer nanosecond conversion), measured as the **median of 7 interleaved rounds** after warmup (source: [`data/benchmark_results.json`](data/benchmark_results.json)):
+All binaries execute the same algorithm, binary SoA I/O format (`IRB1` -> `IRBO`), input/runtime validation, and hardware timer boundaries (`CNTVCT_EL0` / live `CNTFRQ_EL0`, overflow-safe integer nanosecond conversion), measured as the **median of 7 interleaved rounds** after warmup (source: [`data/benchmark_results.json`](data/benchmark_results.json)).
 
-#### Workload A: 9M-Eval Macro Stress Sweep (`1,000,000` exposures × `9` PD/LGD shock scenarios, summary output)
+**Benchmark Portfolio Construction:** Workloads A and B evaluate a **synthetic** 1,000,000-exposure portfolio generated deterministically (`seed=20261224`) by sampling bands from HSBC's 63 matched performing CR6 bands with band-EAD sampling probabilities, adding within-band log-normal/normal dispersion, and scaling individual exposures by band EAD (`python/irb_oracle.py:build_stress_portfolio`).
 
-| Engine | Implementation | Binary Size | Live `CNTFRQ_EL0` | Median Compute (ms) | Throughput (M evals/s) | Speedup (`irb_arm64` vs) |
-| :--- | :--- | ---: | ---: | ---: | ---: | ---: |
-| **`dist/irb_arm64`** | **Raw Python-emitted AArch64+NEON (0 libc/libm)** | **16,752 B** | **24,000,000 Hz** | **291.93 ms** | **30.83 M/s** | **1.00× (baseline)** |
-| `baselines/c/irb_c_simd` | Matched NEON-C (`clang -O3 -mcpu=native`) | 33,816 B | 1,000,000,000 Hz | 330.78 ms | 27.21 M/s | **1.13× faster** |
-| `python/irb_oracle.py` | Vectorized NumPy + SciPy (`scipy.stats.norm`) | — | `perf_counter_ns` | 413.14 ms | 21.79 M/s | **1.42× faster** |
-| `baselines/c/irb_c` | Matched Scalar-C (`clang -O3 -fno-tree-vectorize -fno-slp-vectorize`) | 33,832 B | 1,000,000,000 Hz | 507.60 ms | 17.73 M/s | **1.74× faster** |
+#### Workload A: 9M-Eval Macro Stress Sweep (`1,000,000` synthetic exposures × `9` PD/LGD shock scenarios, summary output)
 
-#### Workload B: 1M-Exposure Full Per-Exposure Output (`1,000,000` exposures × `1` scenario, writing 32 MB `R, K, EL, RWA`)
+| Engine | Implementation | Binary Size | Live `CNTFRQ_EL0` | Median Compute (ms) | Throughput (M evals/s) | Speedup (`irb_arm64` vs) | Scenario Agg Max Rel Err vs `irb_arm64` |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| **`dist/irb_arm64`** | **Raw Python-emitted AArch64+NEON (0 libc/libm imports)** | **16,752 B (16.36 KiB)** | **24,000,000 Hz** | **343.58 ms** | **26.20 M/s** | **1.00× (baseline)** | — |
+| `baselines/c/irb_c_simd` | Matched NEON-C (`clang -O3 -mcpu=native`) | 33,800 B (33.01 KiB) | 1,000,000,000 Hz | 356.19 ms | 25.27 M/s | **1.04× faster** | `3.32e-16` |
+| `python/irb_oracle.py` | Vectorized NumPy + SciPy (`scipy.stats.norm`) | — | `perf_counter_ns` | 547.65 ms | 16.43 M/s | **1.59× faster** | `3.26e-14` |
+| `baselines/c/irb_c` | Matched Scalar-C (`clang -O3 -fno-tree-vectorize -fno-slp-vectorize`) | 33,832 B (33.04 KiB) | 1,000,000,000 Hz | 568.43 ms | 15.83 M/s | **1.65× faster** | `6.48e-14` |
 
-| Engine | Median Compute (ms) | Throughput (M evals/s) | Speedup (`irb_arm64` vs) | Max Rel Parity vs `irb_arm64` |
-| :--- | ---: | ---: | ---: | ---: |
-| **`dist/irb_arm64`** | **34.37 ms** | **29.10 M/s** | **1.00×** | — |
-| `baselines/c/irb_c_simd` | 39.39 ms | 25.39 M/s | **1.15× faster** | `0.00e+00` (exact) |
-| `python/irb_oracle.py` | 55.68 ms | 17.96 M/s | **1.62× faster** | `< 4.3e-15` |
-| `baselines/c/irb_c` | 62.44 ms | 16.02 M/s | **1.82× faster** | `3.25e-14` |
+#### Workload B: 1M-Exposure Full Per-Exposure Output (`1,000,000` synthetic exposures × `1` scenario, writing 32 MB `R, K, EL, RWA`)
 
-> **Apple Silicon Timer Note (`CNTFRQ_EL0`):** On Apple M4 / modern macOS, binaries stamped with macOS 15+ SDK (`clang` outputs) receive ARMv8.6 Enhanced Counter `1,000,000,000 Hz` ticks from `CNTVCT_EL0`, whereas macOS 14 SDK Mach-Os (`dist/irb_arm64`) receive legacy `24,000,000 Hz` ticks. Every binary reads its own live `CNTFRQ_EL0` register and writes it into the `IRBO` header so wall-clock conversion is exact and immune to clock-rate mismatch.
+Measured directly across all `1,000,000` per-exposure `R`, `K`, `EL`, and `RWA` output elements (not just scenario totals):
+
+| Engine | Median Compute (ms) | Throughput (M evals/s) | Speedup (`irb_arm64` vs) | Per-Exp Max Rel Err (`R` / `K` / `EL` / `RWA`) | Scenario Agg Max Rel Err |
+| :--- | ---: | ---: | ---: | :--- | ---: |
+| **`dist/irb_arm64`** | **36.43 ms** | **27.45 M/s** | **1.00×** | — | — |
+| `baselines/c/irb_c_simd` | 37.96 ms | 26.34 M/s | **1.04× faster** | `0.00e+00` / `3.61e-15` / `0.00e+00` / `3.58e-15` (`276,058` 1–2 ULP RWA diffs) | `0.00e+00` |
+| `python/irb_oracle.py` | 57.81 ms | 17.30 M/s | **1.59× faster** | `4.44e-16` / `6.37e-15` / `0.00e+00` / `6.29e-15` (`892,791` RWA diffs) | `3.14e-14` |
+| `baselines/c/irb_c` | 62.11 ms | 16.10 M/s | **1.71× faster** | `4.44e-16` / `3.69e-15` / `0.00e+00` / `3.67e-15` (`414,144` RWA diffs) | `3.25e-14` |
+
+> **Apple Silicon Timer Note (`CNTFRQ_EL0`):** On modern macOS / Apple Silicon, binaries stamped with macOS 15+ SDK (`clang` outputs) receive ARMv8.6 Enhanced Counter `1,000,000,000 Hz` ticks from `CNTVCT_EL0`, whereas macOS 14 SDK Mach-Os (`dist/irb_arm64`) receive legacy `24,000,000 Hz` ticks. Every binary reads its own live `CNTFRQ_EL0` register and writes it into the `IRBO` header so wall-clock conversion is exact and immune to clock-rate mismatch.
 
 ---
 
-### 2. Primary-Source Pillar 3 Reconciliation: HSBC Holdings plc (31 Dec 2025 UK CR6)
+### 2. Primary-Source Pillar 3 Reconciliation: HSBC Holdings plc (31 Dec 2025 UK CR6 — 6 Selected Performing AIRB Portfolios)
 
-Primary data is extracted directly from **HSBC Holdings plc Pillar 3 Disclosures at 31 December 2025** (Table 44: UK CR6, pages 54–62, published 2026-02-25) and cryptographically pinned via SHA-256 in [`data/manifest.json`](data/manifest.json) (`data/raw/hsbc_pillar3_2025.pdf` + `data/hsbc_cr6.csv`, covering both 31 Dec 2025 and comparative 31 Dec 2024 leaf PD bands).
+Primary CR6 fields (`on_bs`, `off_bs`, `ccf`, `ead`, `pd`, `obligors`, `lgd`, `maturity_reported_yr`, `reported_rwa`, `rwa_density`, `el`, `provisions`) are extracted from **HSBC Holdings plc Pillar 3 Disclosures at 31 December 2025** (Table 44: UK CR6, pages 54, 56, 57, 59, 60, 62, published 2026-02-25) and cryptographically pinned via SHA-256 in [`data/manifest.json`](data/manifest.json) (`data/raw/hsbc_pillar3_2025.pdf` + `data/hsbc_cr6.csv`, covering both 31 Dec 2025 and comparative 31 Dec 2024 leaf PD bands).
 
-Across **63 performing leaf PD bands** (`0 < PD < 1`, excluding the `100.00% (Default)` band) totaling **$921.2B EAD** across **26.68 million obligors**, `dist/irb_arm64` matches the independent `scipy.stats.norm` CRE31 oracle to **`4.25e-15` max relative RWA error**:
+**Scope & Omissions Disclosed:**
+- **Selected 6 AIRB portfolios only (not HSBC's full IRB book):** The table below covers 6 selected performing AIRB portfolios (`AIRB_Corporate_Other`, `AIRB_Corporate_SME`, `AIRB_Institutions`, `AIRB_Retail_Mortgage_NonSME`, `AIRB_Retail_QRRE`, `AIRB_Retail_Other_NonSME`). It **excludes** HSBC's other Table 44 AIRB portfolios: **Central governments & central banks** (`$505.9B EAD / $53.5B RWA`, p. 53), **Corporate – Specialised lending** (`$15.8B EAD / $6.7B RWA`, p. 55), **Retail – Secured by immovable property SME** (`$0.1B EAD / $0.1B RWA`, p. 58), **Retail – Other SME** (`$3.7B EAD / $2.9B RWA`, p. 61), all `100.00% (Default)` bands, and all FIRB portfolios (pp. 63+).
+- **Rounded-to-zero EAD bands excluded from matched sample:** In HSBC's PDF, `—` denotes nil or `< $0.05B` and parses as `0.0`. Filtering to `EAD > 0` leaves **63 matched-sample performing leaf bands** (`$921.2B EAD`, `$269.9B` reported RWA) out of **70 performing rows** in these 6 portfolios (`$270.0B` reported RWA). Specifically, **5 non-empty performing bands** with rounded-to-zero EAD are excluded, including `AIRB_Institutions` band `2.5 to <5` (`16` obligors, **`$0.1B` reported RWA**), which accounts for the `$270.0B` vs `$269.9B` difference.
+- **Obligor count caveat:** Summing band obligor counts across the 63 matched bands yields `26.68 million` band-obligor entries; per Pillar 3 reporting rules, obligors with exposures across multiple PD bands are counted in each applicable band.
 
-| HSBC UK CR6 Portfolio (31 Dec 2025 Performing) | CRE31 Class | Performing EAD ($B) | HSBC Reported RWA ($B) | `irb-silicon` CRR II `1.06×` ($B) | Diff vs HSBC | `irb-silicon` CRE31 `1.00×` ($B) | Diff vs HSBC |
+Across the **63 matched-sample performing leaf PD bands**, `dist/irb_arm64` matches the independent `scipy.stats.norm` CRE31 oracle to **`2.19e-15`** max relative RWA error (`1.00×`) / **`2.21e-15`** (`1.06×`):
+
+| HSBC UK CR6 Portfolio (31 Dec 2025, 6 Selected Performing Portfolios) | CRE31 Class | Performing EAD ($B) | HSBC Reported RWA ($B) | `irb-silicon` CRR II `1.06×` ($B) | Diff vs HSBC | `irb-silicon` Illustrative `1.00×` ($B)* | Diff vs HSBC |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
 | `AIRB_Corporate_Other` | Corporate (`0`) | 373.2 | 178.3 | 172.09 | -3.5% | 162.35 | -8.9% |
 | `AIRB_Corporate_SME` | Corporate SME (`1`) | 9.4 | 5.7 | 6.94 | +21.8% | 6.55 | +14.9% |
@@ -58,40 +67,48 @@ Across **63 performing leaf PD bands** (`0 < PD < 1`, excluding the `100.00% (De
 | `AIRB_Retail_Mortgage_NonSME` | Retail Mortgage (`3`) | 349.5 | 42.0 | 33.00 | -21.4% | 31.13 | -25.9% |
 | `AIRB_Retail_QRRE` | Retail QRRE (`4`) | 72.3 | 16.4 | 13.41 | -18.2% | 12.65 | -22.8% |
 | `AIRB_Retail_Other_NonSME` | Retail Other (`5`) | 31.4 | 12.1 | 11.40 | -5.8% | 10.76 | -11.1% |
-| **Total Performing Book** | **All 6 Classes** | **921.2** | **269.9** | **252.83** | **-6.3%** | **238.52** | **-11.6%** |
+| **6 Selected Performing Portfolios (Matched Sample, 63 bands)** | **6 Classes** | **921.2** | **269.9** *(all 70 bands: 270.0)* | **252.83** | **-6.3%** | **238.52** | **-11.6%** |
 
-**Why band-average CRE31 differs from HSBC's reported CR6 RWAs:**
-1. **Jensen's inequality in nonlinear ASRF aggregation:** Pillar 3 CR6 reports exposure-weighted average `PD`, `LGD`, and `M` per PD band; because the Vasicek capital function `K(PD, LGD, M)` is strongly nonlinear, `K(E[PD], E[LGD], E[M]) ≠ E[K(PD, LGD, M)]` relative to HSBC's loan-level sums.
-2. **UK CRR II `1.06×` scaling factor:** HSBC's 31 Dec 2025 filing was prepared under UK CRR II (which retains the legacy `1.06×` IRB scalar); BCBS CRE31 Basel III Final Reforms eliminate the `1.06×` scalar (`1.00×`).
-3. **Post-Model Adjustments (PMAs) & PRA floors:** Page 53 of HSBC's Pillar 3 explicitly notes *"The risk parameters within this table do not reflect the application of PMAs"*. UK PRA SS11/13 mortgage LGD floors and PMAs account for most of the `-21.4%` mortgage gap, while the UK CRR II Art. 501 SME supporting factor (`0.7619` discount: `$6.94B × 0.7619 = $5.29B`) explains why raw CRE31 is higher than HSBC's reported SME RWA.
-4. **Illustrative Basel III `72.5%` Output Floor:** Using unrated benchmark Standardized Approach risk weights (`100%` Corp, `85%` SME, `40%` Inst, `35%` Mortgage, `75%` Retail), `72.5% × $615.45B SA RWA = $446.20B`, illustrating why the Basel III output floor binds sharply on low-LGD A-IRB books whenever external ratings/LTV splits are absent.
+*\*The illustrative `1.00×` column removes the CRR II `1.06×` scalar while retaining HSBC's disclosed A-IRB own-estimate LGDs across all 6 portfolios. Under Basel III Final Reforms (`CRE30`), A-IRB is removed for financial institutions and large corporates (`> €500m` consolidated revenue), which must migrate to F-IRB supervisory LGDs; Pillar 3 CR6 does not split `AIRB_Corporate_Other` by the `€500m` revenue threshold.*
+
+**Modeling Assumptions Stored Alongside Extracted PDF Fields (`data/hsbc_cr6.csv`):**
+1. **Assumed SME turnover (`S = €25m`):** HSBC's CR6 table does not disclose firm-level annual sales; `sme_sales_eur_m = 25.0` is a modeling assumption (not extracted from the PDF) that directly affects the SME firm-size correlation adjustment and the `+21.8%` SME difference.
+2. **Assumed benchmark SA risk weights (`sa_rw_benchmark`):** Unrated benchmark weights (`100%` Corp, `85%` SME, `40%` Inst, `35%` Mortgage, `75%` Retail) are modeling assumptions stored in the CSV for the illustrative floor sensitivity — not extracted from HSBC's PDF.
+3. **Maturity defaults:** Retail bands report `—` maturity and use `maturity_cre31_yr = 2.5` as a placeholder (unused since retail `mat = 1.0`); wholesale bands with reported maturity `< 1.0 yr` are clamped to `[1.0, 5.0]` per CRE31.
+4. **Universal `1.25×` AVCM on `AIRB_Institutions`:** All `AIRB_Institutions` bands receive the `1.25×` correlation multiplier; `CRE31.7` restricts AVCM to regulated financial institutions with assets `≥ $100B` and unregulated financial institutions, a split not disclosed in CR6.
+5. **Simplified input floors (`flag 0x1`) & sub-portfolio output floor (`RBC20`):** When input floors are enabled, all QRRE exposures receive the `10 bps` revolver PD floor (CR6 does not separate QRRE transactors, which carry a `5 bps` floor under `CRE32.58`), and LGD floors use fixed unsecured/benchmark values without collateral differentiation (`CRE32.16`/`CRE32.58`). The illustrative `72.5% × $615.45B SA RWA = $446.20B` figure applies the `72.5%` ratio to this 6-portfolio credit subset only, whereas the regulatory output floor (`RBC20`) applies to aggregate bank-wide RWA across all risk types.
+
+**Unexplained Residual Gaps (Honest Attribution):**
+- Because `K(PD)` is concave over most of the PD range, evaluating `K` at band-average `PD` tends to push recomputed RWA **upward** rather than downward — so band-averaging alone does **not** explain the `-6.3%` CRR II gap.
+- Page 53 of HSBC's Pillar 3 states *"The risk parameters within this table do not reflect the application of PMAs"* (Post-Model Adjustments), and UK CRR II applies national/PRA floors and a tiered Art. 501 SME supporting factor. However, HSBC's CR6 tables do not disclose PMA magnitudes, loan-level dispersion, or SME tier splits; accordingly, the `-21.4%` mortgage, `-18.2%` QRRE, `+21.8%` SME, and `-6.3%` aggregate residuals remain **unquantified** without loan-level tapes and confidential regulatory add-on schedules.
 
 ---
 
-## BCBS CRE31 Mathematical Specification
+## BCBS CRE31 / CRE32 Mathematical Specification
 
 Implemented identically across `dist/irb_arm64`, `baselines/c/irb_c_simd.c`, `baselines/c/irb_c.c`, and `python/irb_oracle.py`:
 
-- **Asset Correlation `R(PD)`:**
-  - **Corporate (`0`):** $R = 0.12 \cdot f_{50}(PD) + 0.24 \cdot (1 - f_{50}(PD))$, where $f_k(PD) = \frac{1 - e^{-k \cdot PD}}{1 - e^{-k}}$.
-  - **Corporate SME (`1`):** $R_{\text{SME}} = R_{\text{corp}} - 0.04 \cdot \left(1 - \frac{\mathrm{clamp}(S, 5, 50) - 5}{45}\right)$ where $S$ is annual sales in EUR millions (CRE31.8).
-  - **Large / Unregulated Financial Institution (`2`):** $R_{\text{FI}} = 1.25 \cdot R_{\text{corp}}$ (1.25× AVCM multiplier, CRE31.6).
-  - **Retail Residential Mortgage (`3`):** $R = 0.15$ (CRE31.13).
-  - **Retail Qualifying Revolving / QRRE (`4`):** $R = 0.04$ (CRE31.14).
-  - **Retail Other (`5`):** $R = 0.03 \cdot f_{35}(PD) + 0.16 \cdot (1 - f_{35}(PD))$ (CRE31.15).
+- **Asset Correlation `R(PD)` (BCBS CRE31):**
+  - **Corporate (`0`):** $R = 0.12 \cdot f_{50}(PD) + 0.24 \cdot (1 - f_{50}(PD))$, where $f_k(PD) = \frac{1 - e^{-k \cdot PD}}{1 - e^{-k}}$ (`CRE31.5`).
+  - **Corporate SME (`1`):** $R_{\text{SME}} = R_{\text{corp}} - 0.04 \cdot \left(1 - \frac{\mathrm{clamp}(S, 5, 50) - 5}{45}\right)$ where $S$ is annual sales in EUR millions (`CRE31.8`).
+  - **Large / Unregulated Financial Institution (`2`):** $R_{\text{FI}} = 1.25 \cdot R_{\text{corp}}$ (1.25× AVCM multiplier, `CRE31.7`).
+  - **Retail Residential Mortgage (`3`):** $R = 0.15$ (`CRE31.14`).
+  - **Retail Qualifying Revolving / QRRE (`4`):** $R = 0.04$ (`CRE31.15`).
+  - **Retail Other (`5`):** $R = 0.03 \cdot f_{35}(PD) + 0.16 \cdot (1 - f_{35}(PD))$ (`CRE31.16`).
 - **Maturity Adjustment (wholesale classes `0..2`; `1.0` for retail `3..5`):**
   $$b(PD) = (0.11852 - 0.05478 \cdot \ln(PD))^2, \qquad \mathrm{Mat}(M, PD) = \frac{1 + (M - 2.5)\,b(PD)}{1 - 1.5\,b(PD)}$$
+  Wholesale exposures where $1 - 1.5\,b(PD) \le 0$ ($PD \lesssim 2.93 \times 10^{-6}$ when input floors are disabled) are explicitly rejected with deterministic exit code `6` (and `ValueError` in the Python oracle) rather than producing negative or infinite capital.
 - **Vasicek ASRF Unexpected-Loss Capital Requirement `K`:**
   $$K = \left[LGD \cdot \Phi\!\left(\frac{\Phi^{-1}(PD) + \sqrt{R}\,\Phi^{-1}(\alpha)}{\sqrt{1 - R}}\right) - PD \cdot LGD\right] \cdot \mathrm{Mat}(M, PD), \qquad \alpha = 0.999$$
-- **Expected Loss, RWA & Output Floor:**
-  $$EL = PD \cdot LGD \cdot EAD, \qquad RWA_{\text{IRB}} = 12.5 \cdot s_{\text{reg}} \cdot K \cdot EAD, \qquad RWA_{\text{floored}} = \max\!\left(\sum RWA_{\text{IRB}},\; 0.725 \sum RWA_{\text{SA}}\right)$$
-- **Input Floors (optional header bit `0x1`):** CRE31 final PD floor `0.05%` (`0.10%` QRRE revolver; or legacy `0.03%` via header bit `0x2`) and benchmark A-IRB LGD floors (`25%` wholesale, `5%` mortgage, `50%` QRRE, `30%` other retail).
+- **Expected Loss, RWA & Illustrative Floor Comparison:**
+  $$EL = PD \cdot LGD \cdot EAD, \qquad RWA_{\text{IRB}} = 12.5 \cdot s_{\text{reg}} \cdot K \cdot EAD, \qquad RWA_{\text{floored}} = \max\!\left(\sum RWA_{\text{IRB}},\; f_{\text{out}} \sum RWA_{\text{SA}}\right)$$
+- **Input Floors (optional header bit `0x1`; `CRE32.4`, `CRE32.16`, `CRE32.58`):** Final PD floor `0.05%` (`0.10%` QRRE revolver; or legacy uniform `0.03%` via header bit `0x2`, which requires `0x1` to be set) and simplified collateral-undifferentiated LGD floors (`25%` wholesale, `5%` mortgage, `50%` QRRE, `30%` other retail).
 
 ---
 
 ## 50-Digit `mpmath` Precision Audit (Measured Directly on `dist/irb_arm64`)
 
-Using the binary's built-in `IRBM` math-probe mode (`scripts/mpmath_check.py`, 101 dense points per kernel including `p ∈ [10⁻¹², 1 - 10⁻¹²]`, `z ∈ [-8, +8]`, `x_exp ∈ [-708, +10]`, `x_log ∈ [10⁻¹², 100]`):
+Using the binary's built-in `IRBM` math-probe mode (`scripts/mpmath_check.py`, 101 dense points per kernel including `p ∈ [10⁻¹², 1 - 10⁻¹²]`, `z ∈ [-8, +8]`, `x_exp ∈ [-709, +10]`, `x_log ∈ [10⁻¹², 100]`, with NaN-safe error reductions and explicit `< 1e-14` assertions on every kernel and CRE31 `R, K, EL, RWA`):
 
 | Shipped Raw ARM64+NEON Kernel | Algorithm | Max Relative Error vs 50-Digit `mpmath` |
 | :--- | :--- | ---: |
@@ -99,26 +116,27 @@ Using the binary's built-in `IRBM` math-probe mode (`scripts/mpmath_check.py`, 1
 | `vec_log(x)` | IEEE-754 bit extraction + degree-19 odd polynomial | **`9.54e-17`** |
 | `vec_phi(z)` | 3-region Cody (1969) rational `erfc` with exact `x²` split | **`6.60e-15`** |
 | `vec_phi_inv(p)` | Acklam rational + 1 cancellation-free left-tail Halley step | **`2.03e-16`** |
-| CRE31 `R` (all 6 classes) | Branchless NEON `.2d` class dispatch (`cmeq.2d` + `bsl.16b`) | **`9.84e-17`** |
-| CRE31 `K` (all 6 classes) | Full Vasicek ASRF + maturity adjustment | **`1.12e-15`** |
+| CRE31 `R` (all 6 classes) | NEON `.2d` SIMD class blending (`cmeq.2d` + `bsl.16b`) + retail fast path | **`9.84e-17`** |
+| CRE31 `K` (all 6 classes) | Full Vasicek ASRF + guarded maturity adjustment | **`1.12e-15`** |
+| CRE31 `EL` (all 6 classes) | `PD * LGD * EAD` | **`8.44e-17`** |
 | CRE31 `RWA` (all 6 classes) | `12.5 * K * EAD` | **`1.07e-15`** |
 
 ---
 
 ## Binary Hardening & Deterministic Exit Codes
 
-- **Binary Footprint:** `16,752 B` (`4,960 B` machine code across `1,240` AArch64 insns + `2,208 B` 16-byte splatted `__const` pool; SHA-256 `ac6ecf6faea0ec5d966e2b5f9efd8b38618183b88712d524418865515bee072c`).
-- **Zero External Symbol Imports:** `nm -u dist/irb_arm64` exits `0` with empty output; valid ad-hoc `codesign -vvv`; `otool -tvj` verified `266` NEON `.2d` + `124` NEON `.16b` ops, `0` `x18` touches, `0` invalid/UDF instructions, `0` unintended `sp`/`xzr` misuse.
-- **Disjoint Register-Tier Allocation (zero vector spills):** `v0..v7` (`vec_exp`/`vec_log`), `v8..v13` (`vec_erfc_pos`), `v14..v15` (`vec_phi`), `v16..v21` (`vec_phi_inv`), `v22..v31` (CRE31 exposure loop & accumulators).
+- **Binary Footprint:** `16,752 B` (`16.36 KiB` = `5,316 B` machine code across `1,329` AArch64 insns + `2,256 B` 16-byte splatted `__const` pool; SHA-256 `f3d8f403cab8ece31508edd9f352f887777494cc24f4bbc073a427055c99a9f3`).
+- **Zero External Symbol Imports:** `nm -u dist/irb_arm64` exits `0` with empty output (the Mach-O contains an `LC_LOAD_DYLIB` entry for `/usr/lib/libSystem.B.dylib` for macOS `dyld` compatibility, with zero imported functions); valid ad-hoc `codesign -vvv`; `otool -tvj` verified `276` NEON `.2d` + `127` NEON `.16b` ops, `0` `x18` touches, `0` invalid/UDF instructions, and strict `sp`/`xzr` verification.
+- **Register-Tier Allocation:** Disjoint vector register tiers across math subroutines (`v0..v7` `vec_exp`/`vec_log`, `v8..v13` `vec_erfc_pos`, `v14..v15` `vec_phi`, `v16..v21` `vec_phi_inv`, `v22..v31` CRE31 exposure loop & accumulators); per-pair `EAD`, `M`, `S`, and scenario `lgd_add`/`scale_12_5` pass through a 16-byte-aligned stack arg block.
 - **Deterministic Exit Codes (tested identically on `irb_arm64`, `irb_c_simd`, `irb_c`):**
   - `0`: Success
   - `1`: Bad CLI arguments (`argc != 3`)
   - `2`: Input file open / `fstat64` / `mmap` error
-  - `3`: Input == output aliasing detected via `(st_dev, st_ino)` **before** `O_TRUNC` (direct paths and symlinks leave input intact)
-  - `4`: Invalid header, unknown magic/version/flags, bad confidence/floor, overflow, or file size mismatch
+  - `3`: TOCTOU-free input == output aliasing detected by opening output **without** `O_TRUNC`, calling `fstat64(out_fd)` (fail-closed on error), and comparing `(st_dev, st_ino)` against `in_fd` **before** `ftruncate(out_fd, 0)` (verified on direct path, symlink, and real hardlink in both `IRB1` and `IRBM` modes)
+  - `4`: Invalid header, unknown magic/version/flags (including `flag 0x2` without `0x1`), bad/NaN confidence or output floor percentage, overflow, or file size mismatch
   - `5`: Non-finite input (`NaN`, `+Inf`, `-Inf` rejected via exponent mask `0x7FF`)
-  - `6`: Domain violation (`PD ∉ (0,1)`, `LGD ∉ [0,1]`, `EAD < 0`, `M ∉ [1,5]`, `S < 0`, `SA_RW < 0`, `asset_class > 5`, invalid shocks)
-  - `7`: Output file open / `ftruncate` / `mmap` error
+  - `6`: Domain/range violation (`PD ∉ (0,1)`, `LGD ∉ [0,1]`, `EAD < 0`, `M ∉ [1,5]`, `S < 0`, `SA_RW < 0`, `asset_class > 5`, invalid shocks, wholesale maturity denominator pole `1 - 1.5*b(PD) <= 0`, `pd_eff < DBL_MIN`, `K < 0`, non-finite computed output/aggregate overflow such as `EAD=1e308 * SA_RW=2`, or `IRBM` probe `x_exp > 709` / subnormal `p` or `x_log`)
+  - `7`: Output file open / `fstat64` / `ftruncate` / `mmap` error
 
 ---
 
@@ -126,14 +144,14 @@ Using the binary's built-in `IRBM` math-probe mode (`scripts/mpmath_check.py`, 1
 
 ```bash
 # Run all 6 hardened gates (manifest SHA-256 verify, compile, binary audit,
-# C baselines, 50-digit mpmath audit, exit-code/domain/HSBC tests, hygiene):
+# C baselines, 50-digit mpmath audit, exit-code/aliasing/pole/overflow/HSBC tests, hygiene):
 bash scripts/verify.sh
 
 # Re-run interleaved benchmarks and regenerate dark-mode charts:
 python3 benchmarks/run_benchmarks.py
 python3 scripts/make_charts.py
 
-# Verify immutable primary data manifest (read-only default; fails closed):
+# Verify immutable primary data manifest (read-only default; fails closed on missing files):
 python3 scripts/fetch_data.py --verify
 ```
 
@@ -142,11 +160,11 @@ python3 scripts/fetch_data.py --verify
 ## Scope, Limitations & Where We Lose
 
 1. **Regulatory Scope & 2026 US Capital Rule Divergence:** This engine implements **BCBS CRE31 (Basel III Final Reforms)** for international, EU (CRR3), and UK (PRA Basel 3.1) banking supervision. Following the **2026-12-10** US Fed/OCC/FDIC final capital rule (effective 2028-01-01), US large banks will no longer use internal IRB models for credit risk; do **not** apply these formulas to post-2028 US regulatory capital reporting.
-2. **Pillar 3 Band-Average vs Loan-Level Gap (Jensen's Inequality):** Public Pillar 3 CR6 disclosures report exposure-weighted band averages rather than loan-level tapes. Because the ASRF capital function is strongly nonlinear in `(PD, LGD, M)`, reconciling against CR6 band averages cannot reproduce a bank's loan-level RWA sum identically, nor does CR6 disclose confidential Post-Model Adjustments (PMAs), collateral haircuts, or defaulted-asset best-estimate expected loss (`EL_BE`).
+2. **Pillar 3 Band-Average vs Loan-Level Gap:** Public Pillar 3 CR6 disclosures report exposure-weighted band averages rather than loan-level tapes and omit confidential Post-Model Adjustments (PMAs), collateral haircuts, revenue-threshold A-IRB/F-IRB splits (`CRE30`), and defaulted-asset best-estimate expected loss (`EL_BE`).
 3. **Not a Certified Regulatory Reporting System:** `irb-silicon` is an open-source quantitative engineering and systems-performance reference. It does not implement full CRR3/CRE32 credit risk mitigation (CRM) substitution, double-default treatment, specialized lending slotting (`CR10`), purchased receivables dilution risk, or bank-specific downturn LGD calibration.
 4. **Where Raw ARM64+NEON Loses to Alternatives:**
-   - **Multi-core & GPU scaling:** `dist/irb_arm64` runs single-threaded (`30.83 M evals/s` on one M4 P-core). A multi-threaded C/Rust/Accelerate implementation using Grand Central Dispatch across all performance cores easily scales 4–8× higher on 10M+ exposure portfolios.
-   - **Portability & maintainability:** `dist/irb_arm64` targets macOS Apple Silicon (`arm64` Darwin syscall ABI) exclusively. While it beats single-core `clang -O3` NEON-C by `1.13×` (`291.9 ms` vs `330.8 ms`) in half the binary size (`16.7 KB` vs `33.8 KB`), standard C (`baselines/c/irb_c.c` with `#if defined(__aarch64__)` guard) or Rust is vastly preferable when cross-platform Linux/x86-64 portability, compiler sanitizers, and large team maintenance matter more than zero-dependency raw Mach-O minimalism.
+   - **Multi-core & GPU scaling:** `dist/irb_arm64` runs single-threaded (`26.20 M evals/s` on Apple M5). A multi-threaded C/Rust/Accelerate implementation across multiple CPU cores or GPU compute units will outperform any single-threaded binary on multi-million-exposure portfolios.
+   - **Portability & maintainability:** `dist/irb_arm64` targets macOS Apple Silicon (`arm64` Darwin syscall ABI) exclusively. While it beats single-threaded `clang -O3` NEON-C by `1.04×` (`343.58 ms` vs `356.19 ms`) in half the binary size (`16.36 KiB` vs `33.01 KiB`), standard C (`baselines/c/irb_c.c` with `#if defined(__aarch64__)` guard) or Rust is vastly preferable when cross-platform Linux/x86-64 portability, compiler sanitizers, and large-team maintenance matter more than zero-import raw Mach-O minimalism.
 
 ---
 

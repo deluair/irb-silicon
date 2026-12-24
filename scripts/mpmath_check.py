@@ -11,6 +11,7 @@ Independent 50-digit arbitrary-precision (mpmath) verification of:
 from __future__ import annotations
 
 import json
+import math
 import subprocess
 import sys
 import tempfile
@@ -44,6 +45,17 @@ def mp_phi_inv(p: float) -> mp.mpf:
     return mp.sqrt(2) * mp.erfinv(2 * pm - 1)
 
 
+def _checked_rel_err(got_val: float, ref: mp.mpf, label: str) -> float:
+    """NaN/Inf-safe relative error helper (never silently swallows NaN in max())."""
+    fv = float(got_val)
+    if not math.isfinite(fv):
+        raise AssertionError(f"Non-finite output detected in {label}: {fv!r}")
+    err = abs(fv) if ref == 0 else float(abs(mp.mpf(fv) - ref) / abs(ref))
+    if not math.isfinite(err):
+        raise AssertionError(f"Non-finite error computed in {label}: {err!r}")
+    return err
+
+
 def mp_cre31_one(pd: float, lgd: float, ead: float, m: float, s_eur: float, cls: int, alpha: float = 0.999) -> tuple[mp.mpf, mp.mpf, mp.mpf, mp.mpf]:
     pdm, lgdm, eadm, mm, sm = mp.mpf(pd), mp.mpf(lgd), mp.mpf(ead), mp.mpf(m), mp.mpf(s_eur)
     if cls in (0, 1, 2):
@@ -65,8 +77,6 @@ def mp_cre31_one(pd: float, lgd: float, ead: float, m: float, s_eur: float, cls:
         r = mp.mpf("0.03") * f35 + mp.mpf("0.16") * (1 - f35)
         mat = mp.mpf(1)
     z = (mp_phi_inv(pd) + mp.sqrt(r) * mp_phi_inv(alpha)) / mp.sqrt(1 - r)
-    k = (lgdm * mp_phi(float(z)) - pdm * lgdm) * mat
-    # Recompute with exact mp_phi on exact mp.mpf z (not float-truncated z!)
     k = (lgdm * (mp.mpf("0.5") * mp.erfc(-z / mp.sqrt(2))) - pdm * lgdm) * mat
     el = pdm * lgdm * eadm
     rwa = mp.mpf("12.5") * k * eadm
@@ -109,29 +119,26 @@ def run_mpmath_audit(binary: Path) -> dict:
         out = read_math_probe_output(pout)
 
         max_phi = max(
-            float(abs(mp.mpf(float(g)) - mp_phi(float(z))) / mp_phi(float(z)))
+            _checked_rel_err(g, mp_phi(float(z)), f"phi({z})")
             for z, g in zip(z_grid, out["phi"])
         )
-        max_pinv = 0.0
-        for p, g in zip(p_grid, out["phi_inv"]):
-            ref = mp_phi_inv(float(p))
-            err = abs(float(g)) if ref == 0 else float(abs(mp.mpf(float(g)) - ref) / abs(ref))
-            max_pinv = max(max_pinv, err)
+        max_pinv = max(
+            _checked_rel_err(g, mp_phi_inv(float(p)), f"phi_inv({p})")
+            for p, g in zip(p_grid, out["phi_inv"])
+        )
 
         max_exp = 0.0
         for x, g in zip(xe_grid, out["exp"]):
             if x < -708.3964185322641:
-                err = abs(float(g))
+                err = _checked_rel_err(g, mp.mpf(0), f"exp({x})")
             else:
-                ref = mp.exp(mp.mpf(float(x)))
-                err = float(abs(mp.mpf(float(g)) - ref) / ref)
+                err = _checked_rel_err(g, mp.exp(mp.mpf(float(x))), f"exp({x})")
             max_exp = max(max_exp, err)
 
-        max_log = 0.0
-        for x, g in zip(xl_grid, out["log"]):
-            ref = mp.log(mp.mpf(float(x)))
-            err = abs(float(g)) if ref == 0 else float(abs(mp.mpf(float(g)) - ref) / abs(ref))
-            max_log = max(max_log, err)
+        max_log = max(
+            _checked_rel_err(g, mp.log(mp.mpf(float(x))), f"log({x})")
+            for x, g in zip(xl_grid, out["log"])
+        )
 
         # Full CRE31 check across all 6 asset classes (odd count n=13)
         cases = [
@@ -171,12 +178,13 @@ def run_mpmath_audit(binary: Path) -> dict:
             raise RuntimeError(f"{binary} failed CRE31 check with rc={r2.returncode}")
         got = read_irb_output(cout)
 
-        max_rel_r = max_rel_k = max_rel_rwa = 0.0
+        max_rel_r = max_rel_k = max_rel_el = max_rel_rwa = 0.0
         for i, c in enumerate(cases):
-            rr, rk, _, rrwa = mp_cre31_one(*c)
-            max_rel_r = max(max_rel_r, float(abs(mp.mpf(float(got["R"][i])) - rr) / rr))
-            max_rel_k = max(max_rel_k, float(abs(mp.mpf(float(got["K"][i])) - rk) / rk))
-            max_rel_rwa = max(max_rel_rwa, float(abs(mp.mpf(float(got["RWA"][i])) - rrwa) / rrwa))
+            rr, rk, rel_ref, rrwa = mp_cre31_one(*c)
+            max_rel_r = max(max_rel_r, _checked_rel_err(got["R"][i], rr, f"R[{i}]"))
+            max_rel_k = max(max_rel_k, _checked_rel_err(got["K"][i], rk, f"K[{i}]"))
+            max_rel_el = max(max_rel_el, _checked_rel_err(got["EL"][i], rel_ref, f"EL[{i}]"))
+            max_rel_rwa = max(max_rel_rwa, _checked_rel_err(got["RWA"][i], rrwa, f"RWA[{i}]"))
 
     try:
         bin_label = str(binary.resolve().relative_to(ROOT.resolve()))
@@ -191,6 +199,7 @@ def run_mpmath_audit(binary: Path) -> dict:
         "max_rel_err_log": max_log,
         "cre31_max_rel_err_R": max_rel_r,
         "cre31_max_rel_err_K": max_rel_k,
+        "cre31_max_rel_err_EL": max_rel_el,
         "cre31_max_rel_err_RWA": max_rel_rwa,
     }
 
@@ -203,8 +212,11 @@ def main() -> int:
     assert res["max_rel_err_phi_inv"] < 1e-14, f"Phi^-1 error too large: {res['max_rel_err_phi_inv']}"
     assert res["max_rel_err_exp"] < 1e-14, f"exp error too large: {res['max_rel_err_exp']}"
     assert res["max_rel_err_log"] < 1e-14, f"log error too large: {res['max_rel_err_log']}"
+    assert res["cre31_max_rel_err_R"] < 1e-14, f"CRE31 R error too large: {res['cre31_max_rel_err_R']}"
+    assert res["cre31_max_rel_err_K"] < 1e-14, f"CRE31 K error too large: {res['cre31_max_rel_err_K']}"
+    assert res["cre31_max_rel_err_EL"] < 1e-14, f"CRE31 EL error too large: {res['cre31_max_rel_err_EL']}"
     assert res["cre31_max_rel_err_RWA"] < 1e-14, f"CRE31 RWA error too large: {res['cre31_max_rel_err_RWA']}"
-    print("PASS: 50-digit mpmath audit (< 1e-14 relative error across all kernels & CRE31 classes)")
+    print("PASS: 50-digit mpmath audit (< 1e-14 relative error across all kernels & CRE31 R/K/EL/RWA)")
     return 0
 
 

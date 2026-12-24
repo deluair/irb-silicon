@@ -20,7 +20,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import numpy as np
@@ -136,12 +136,32 @@ def benchmark_workload(
                 freqs[name] = fq
                 last_out[name] = out
 
-    # Cross-check exact numerical parity between binaries
-    arm_sc = last_out["irb_arm64"]["scenarios"]
-    simd_sc = last_out["irb_c_simd"]["scenarios"]
-    scal_sc = last_out["irb_c"]["scenarios"]
-    parity_vs_simd = float(np.max(np.abs(arm_sc - simd_sc) / np.maximum(simd_sc, 1e-12)))
-    parity_vs_scal = float(np.max(np.abs(arm_sc - scal_sc) / np.maximum(scal_sc, 1e-12)))
+    # Cross-check exact numerical parity between binaries AND Python/SciPy oracle
+    arm_out = last_out["irb_arm64"]
+    arm_sc = arm_out["scenarios"]
+    scen_parity = {}
+    for other in ("irb_c_simd", "irb_c", "python_scipy"):
+        if other not in last_out:
+            continue
+        osc = last_out[other]["scenarios"]
+        scen_parity[other] = float(np.max(np.abs(arm_sc - osc) / np.maximum(np.abs(osc), 1e-12)))
+
+    per_exposure_parity = None
+    if "RWA" in arm_out:
+        per_exposure_parity = {}
+        for other in ("irb_c_simd", "irb_c", "python_scipy"):
+            if other not in last_out or "RWA" not in last_out[other]:
+                continue
+            o = last_out[other]
+            entry_p = {}
+            for field in ("R", "K", "EL", "RWA"):
+                a_arr = arm_out[field]
+                b_arr = o[field]
+                rel = float(np.max(np.abs(a_arr - b_arr) / np.maximum(np.abs(b_arr), 1e-12)))
+                n_diff = int(np.count_nonzero(a_arr != b_arr))
+                entry_p[f"max_rel_err_{field}"] = rel
+                entry_p[f"diff_count_{field}"] = n_diff
+            per_exposure_parity[other] = entry_p
 
     engines_summary = {}
     for name, ns_list in samples_ns.items():
@@ -169,12 +189,11 @@ def benchmark_workload(
         if k != "irb_arm64"
     }
 
-    return {
+    res_dict = {
         "n_exposures": len(pdata.pd),
         "n_scenarios": len(pdata.pd_mult),
         "total_evals": total_evals,
-        "parity_max_rel_vs_neon_c": parity_vs_simd,
-        "parity_max_rel_vs_scalar_c": parity_vs_scal,
+        "scenario_parity_max_rel": scen_parity,
         "engines": engines_summary,
         "speedups": speedups,
         "scenario_summary": [
@@ -191,12 +210,29 @@ def benchmark_workload(
             for i in range(len(pdata.pd_mult))
         ],
     }
+    if per_exposure_parity is not None:
+        res_dict["per_exposure_parity"] = per_exposure_parity
+    return res_dict
 
 
 def reconcile_hsbc(work_dir: Path) -> dict:
+    import csv as _csv
+
     csv_path = ROOT / "data" / "hsbc_cr6.csv"
     arm_bin = ROOT / "dist" / "irb_arm64"
     results = {}
+
+    # Compute complete 6-portfolio performing totals including rounded-zero-EAD bands
+    with csv_path.open("r", encoding="utf-8") as f:
+        all_perf_2025 = [
+            r for r in _csv.DictReader(f)
+            if r["report_date"] == "2025-12-31" and int(r["is_default"]) == 0
+        ]
+    all_perf_rwa_bn = round(sum(float(r["reported_rwa_bn"]) for r in all_perf_2025), 2)
+    zero_ead_nonempty = [
+        r for r in all_perf_2025
+        if float(r["ead_bn"]) <= 0.0 and (int(r["obligors"]) > 0 or float(r["reported_rwa_bn"]) > 0.0)
+    ]
 
     for key, flg in [
         ("cre31_raw_100x", 0),
@@ -246,10 +282,14 @@ def reconcile_hsbc(work_dir: Path) -> dict:
         sc0 = got["scenarios"][0]
         tot_h = sum(e["hsbc_reported_rwa_bn"] for e in port_list)
         results[key] = {
-            "n_performing_bands": len(rows),
+            "n_selected_portfolios": len(port_list),
+            "n_all_performing_bands_in_6_portfolios": len(all_perf_2025),
+            "n_matched_performing_bands": len(rows),
+            "n_omitted_zero_ead_nonempty_bands": len(zero_ead_nonempty),
             "oracle_max_rel_err_rwa": oracle_rel,
             "total_ead_bn": round(float(sc0[0]), 2),
-            "total_hsbc_rwa_bn": round(tot_h, 2),
+            "total_hsbc_rwa_all_6_portfolios_bn": all_perf_rwa_bn,
+            "total_hsbc_rwa_matched_sample_bn": round(tot_h, 2),
             "total_model_rwa_bn": round(float(sc0[2]), 2),
             "total_model_el_bn": round(float(sc0[1]), 3),
             "total_sa_rwa_bn": round(float(sc0[3]), 2),
@@ -290,12 +330,17 @@ def main() -> int:
         write_irb_input(in_1m, full_1m)
         bench_1m = benchmark_workload(in_1m, full_1m, total_evals=1_000_000, reps=7, include_scipy=True, work_dir=d)
 
+    os_label = (
+        f"macOS {platform.mac_ver()[0]}"
+        if platform.system() == "Darwin"
+        else f"{platform.system()} {platform.release()}"
+    )
     payload = {
-        "generated_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "generated_utc": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "platform": {
             "cpu": get_cpu_brand(),
             "arch": platform.machine(),
-            "os": f"{platform.system()} {platform.mac_ver()[0]}",
+            "os": os_label,
         },
         "binaries": {
             "irb_arm64": {

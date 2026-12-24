@@ -17,6 +17,7 @@ from __future__ import annotations
 import csv
 import math
 import struct
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -35,11 +36,11 @@ FLAG_SUMMARY_ONLY = 0x8
 
 # Asset classes (BCBS CRE31)
 CLS_CORPORATE = 0
-CLS_CORP_SME = 1
-CLS_LARGE_FI = 2          # 1.25x AVCM correlation multiplier (CRE31.6)
-CLS_RETAIL_MORTGAGE = 3   # R = 0.15, no maturity adjustment (CRE31.13)
-CLS_RETAIL_QRRE = 4       # R = 0.04, no maturity adjustment (CRE31.14)
-CLS_RETAIL_OTHER = 5      # R in [0.03, 0.16] with k=-35, no maturity (CRE31.15)
+CLS_CORP_SME = 1          # SME firm-size adjustment (CRE31.8)
+CLS_LARGE_FI = 2          # 1.25x AVCM correlation multiplier (CRE31.7)
+CLS_RETAIL_MORTGAGE = 3   # R = 0.15, no maturity adjustment (CRE31.14)
+CLS_RETAIL_QRRE = 4       # R = 0.04, no maturity adjustment (CRE31.15)
+CLS_RETAIL_OTHER = 5      # R in [0.03, 0.16] with k=-35, no maturity (CRE31.16)
 
 CLASS_NAMES = {
     CLS_CORPORATE: "Corporate",
@@ -50,16 +51,18 @@ CLASS_NAMES = {
     CLS_RETAIL_OTHER: "Retail Other",
 }
 
-# CRE31 Final Reforms LGD input floors (unsecured/benchmark A-IRB floors per CRE30.55 / CRE32):
+# CRE32 Final Reforms benchmark A-IRB LGD input floors (unsecured/collateral-undifferentiated;
+# CRE32.16 / CRE32.58 -- actual CRE32 secured floors vary by collateral type):
 #   Corporate / SME / Large FI: 0.25 (unsecured corporate A-IRB floor)
-#   Retail Residential Mortgage: 0.05 (CRE30.55 residential mortgage LGD floor)
-#   Retail QRRE: 0.50 (CRE30.55 QRRE unsecured LGD floor)
-#   Retail Other: 0.30 (CRE30.55 other retail unsecured LGD floor)
+#   Retail Residential Mortgage: 0.05 (residential mortgage LGD floor)
+#   Retail QRRE: 0.50 (QRRE unsecured LGD floor)
+#   Retail Other: 0.30 (other retail unsecured LGD floor)
 LGD_FLOORS = np.array([0.25, 0.25, 0.25, 0.05, 0.50, 0.30], dtype=np.float64)
 
-# CRE31 Final Reforms PD input floors (CRE31.5 / CRE31.13-15):
+# CRE32 Final Reforms PD input floors (CRE32.4 / CRE32.58):
 #   0.0005 (5 bps) for Corporate, SME, FI, Retail Mortgage, Retail Other;
-#   0.0010 (10 bps) for QRRE revolvers. Legacy pre-final mode uses 0.0003 (3 bps) uniform.
+#   0.0010 (10 bps) for QRRE revolvers (QRRE transactors carry a 5 bps floor in CRE32.58,
+#   not distinguished here). Legacy pre-final mode uses 0.0003 (3 bps) uniform.
 PD_FLOORS_FINAL = np.array([0.0005, 0.0005, 0.0005, 0.0005, 0.0010, 0.0005], dtype=np.float64)
 PD_FLOORS_LEGACY = np.full(6, 0.0003, dtype=np.float64)
 
@@ -188,6 +191,8 @@ def compute_cre31_oracle(data: PortfolioData) -> dict:
     cls = data.asset_class.astype(np.int64)
     apply_floors = bool(data.flags & FLAG_INPUT_FLOORS)
     legacy_3bp = bool(data.flags & FLAG_LEGACY_3BP_PD)
+    if legacy_3bp and not apply_floors:
+        raise ValueError("FLAG_LEGACY_3BP_PD (0x2) requires FLAG_INPUT_FLOORS (0x1)")
     scale = 1.06 if (data.flags & FLAG_SCALE_106) else 1.0
     summary_only = bool(data.flags & FLAG_SUMMARY_ONLY)
 
@@ -199,8 +204,11 @@ def compute_cre31_oracle(data: PortfolioData) -> dict:
     scenarios = np.zeros((n_scen, 5), dtype=np.float64)
     out_r = out_k = out_el = out_rwa = None
 
-    total_ead = float(np.sum(data.ead))
-    total_sa_rwa = float(np.sum(data.ead * data.sa_rw))
+    with np.errstate(over="ignore", invalid="ignore"):
+        total_ead = float(np.sum(data.ead))
+        total_sa_rwa = float(np.sum(data.ead * data.sa_rw))
+    if not (math.isfinite(total_ead) and math.isfinite(total_sa_rwa)):
+        raise ValueError("Non-finite total EAD or Standardized Approach RWA overflow")
     s_clamped = np.clip(data.s_eur_m, 5.0, 50.0)
     sme_adj = np.where(cls == CLS_CORP_SME, -0.04 * (1.0 - (s_clamped - 5.0) / 45.0), 0.0)
     is_wholesale = cls <= CLS_LARGE_FI
@@ -215,6 +223,8 @@ def compute_cre31_oracle(data: PortfolioData) -> dict:
         if apply_floors:
             pd = np.maximum(pd, pd_floor_vec)
             lgd = np.maximum(lgd, lgd_floor_vec)
+        if np.any(pd < sys.float_info.min):
+            raise ValueError("Effective PD underflowed below DBL_MIN")
 
         # Asset correlation R(PD)
         f50 = (1.0 - np.exp(-50.0 * pd)) * INV_1_MINUS_EXP50
@@ -232,18 +242,27 @@ def compute_cre31_oracle(data: PortfolioData) -> dict:
 
         # Maturity adjustment (wholesale only)
         b = (0.11852 - 0.05478 * np.log(pd)) ** 2
-        mat = np.where(is_wholesale, (1.0 + (data.m - 2.5) * b) / (1.0 - 1.5 * b), 1.0)
+        mat_den = np.where(is_wholesale, 1.0 - 1.5 * b, 1.0)
+        if np.any(~(mat_den > 0.0)):
+            raise ValueError("CRE31 wholesale maturity denominator (1 - 1.5*b(PD)) <= 0")
+        mat = np.where(is_wholesale, (1.0 + (data.m - 2.5) * b) / mat_den, 1.0)
 
         # Vasicek ASRF capital requirement K
         z = (norm.ppf(pd) + np.sqrt(r) * phi_inv_a) / np.sqrt(1.0 - r)
         k = (lgd * norm.cdf(z) - pd * lgd) * mat
+        if np.any(~np.isfinite(k)) or np.any(k < 0.0):
+            raise ValueError("Negative or non-finite CRE31 capital requirement K")
 
         el = pd * lgd * data.ead
         rwa = 12.5 * scale * k * data.ead
+        if np.any(~np.isfinite(el)) or np.any(~np.isfinite(rwa)):
+            raise ValueError("Non-finite per-exposure EL or RWA overflow")
 
         tot_el = float(np.sum(el))
         tot_irb = float(np.sum(rwa))
         floored = max(tot_irb, data.output_floor_pct * total_sa_rwa)
+        if not (math.isfinite(tot_el) and math.isfinite(tot_irb) and math.isfinite(floored)):
+            raise ValueError("Non-finite scenario aggregate overflow")
         scenarios[s_idx] = [total_ead, tot_el, tot_irb, total_sa_rwa, floored]
 
         if s_idx == 0 and not summary_only:
@@ -303,9 +322,10 @@ def build_stress_portfolio(
     csv_path: Path, n_exposures: int = 1_000_000, seed: int = 20261224, summary_only: bool = True
 ) -> PortfolioData:
     """
-    Generate a deterministic N-exposure portfolio sampled strictly from HSBC's
-    real 31 Dec 2025 CR6 empirical PD/LGD/M/class distribution (weighted by EAD),
-    with a 9-scenario PD/LGD macro stress grid (baseline -> severe downturn).
+    Generate a deterministic synthetic N-exposure benchmark portfolio sampled with
+    band-EAD probabilities from the 63 matched HSBC 31 Dec 2025 CR6 performing bands
+    (with log-normal/normal within-band dispersion and band-EAD scaling), paired with
+    a 9-scenario PD/LGD macro stress grid (baseline -> severe downturn).
     """
     base, _ = load_hsbc_performing(csv_path, report_date="2025-12-31", flags=0)
     weights = base.ead / np.sum(base.ead)

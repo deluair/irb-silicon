@@ -10,19 +10,20 @@ codesign, raw Darwin `svc #0x80` syscalls, genuine NEON `.2d` FP64 SIMD).
 Subroutines (100% custom raw ARM64+NEON FP64, zero external math calls):
   - vec_exp      : Cody-Waite range reduction + degree-13 Horner (< 2e-16 rel err)
   - vec_log      : IEEE-754 exponent extraction + degree-19 odd poly (< 3e-16 rel err)
-  - vec_erfc_pos : 3-region Cody (1969) rational erfc with exact x^2 split (< 5e-15 rel err)
-  - vec_phi      : Exact Normal CDF Phi(z) via Cody erf/erfc (< 5e-15 rel err)
+  - vec_erfc_pos : 3-region Cody (1969) rational erfc with exact x^2 split (< 1e-14 rel err)
+  - vec_phi      : Normal CDF Phi(z) via Cody erf/erfc (< 1e-14 rel err)
   - vec_phi_inv  : Acklam rational + cancellation-free Halley step (< 1e-15 rel err)
 
 Deterministic exit codes:
   0 = success
   1 = bad CLI arguments (expected: irb_arm64 <in.bin> <out.bin>)
   2 = input open/fstat/mmap error
-  3 = input == output aliasing detected via (st_dev, st_ino) before O_TRUNC
-  4 = invalid header, unknown magic/version/flags, or file size mismatch
+  3 = input == output aliasing detected via fstat64(in_fd) vs fstat64(out_fd) BEFORE ftruncate
+  4 = invalid header, unknown magic/version/flags (incl. flag 0x2 without 0x1), or size mismatch
   5 = non-finite input (NaN or +/-Inf, exponent mask 0x7FF)
-  6 = domain violation (PD/LGD/EAD/M/S/SA_RW/class/shock out of bounds)
-  7 = output open/ftruncate/mmap error
+  6 = domain/range violation (input out of bounds, maturity pole 1-1.5*b(PD)<=0, K<0,
+      pd_eff<DBL_MIN, probe exp>709/subnormal log, or non-finite computed output/aggregate)
+  7 = output open/fstat/ftruncate/mmap error
 """
 
 from __future__ import annotations
@@ -44,11 +45,10 @@ SYS_CLOSE = 6
 SYS_MUNMAP = 73
 SYS_MMAP = 197
 SYS_FTRUNCATE = 201
-SYS_STAT64 = 338
 SYS_FSTAT64 = 339
 
 O_RDONLY = 0
-O_RDWR_CREAT_TRUNC = 0x602  # O_RDWR(2) | O_CREAT(0x200) | O_TRUNC(0x400)
+O_RDWR_CREAT = 0x202  # O_RDWR(2) | O_CREAT(0x200), intentionally WITHOUT O_TRUNC!
 PROT_READ = 1
 PROT_RW = 3
 MAP_SHARED = 1
@@ -692,6 +692,9 @@ def register_constants(a: AArch64Asm) -> None:
 
     # Scalar validation thresholds (also loaded cleanly via ldr_d)
     a.add_const_f64("VAL_FIVE", 5.0)
+    a.add_const_f64("DBL_MIN", sys.float_info.min)
+    a.add_const_f64("DBL_MAX", sys.float_info.max)
+    a.add_const_f64("EXP_MAX_PROBE", 709.0)
 
 
 def emit_vec_exp(a: AArch64Asm) -> None:
@@ -1302,6 +1305,15 @@ def emit_cre31_pair_kernel(a: AArch64Asm) -> None:
     a.fmax_2d(26, 26, 6)
     a.label("cre31_no_floors")
 
+    # Guard effective pd >= DBL_MIN (prevents subnormal/zero log underflow in wholesale & phi_inv)
+    a.ldr_const(1, "DBL_MIN")
+    a.fcmge_2d(2, 25, 1)
+    a.umov_x(0, 2, 0)
+    a.umov_x(1, 2, 1)
+    a.and_reg(17, 17, 0)
+    a.and_reg(17, 17, 1)
+    a.fmax_2d(25, 25, 1)
+
     # 3. Classify retail vs wholesale FIRST so retail-only pairs skip exp(-50*PD) & log(PD)!
     a.ldr_const(1, "CLS_3")
     a.cmeq_2d(8, 29, 1)          # v8  = mask_mort (cls == 3)
@@ -1377,7 +1389,17 @@ def emit_cre31_pair_kernel(a: AArch64Asm) -> None:
     a.ldr_const(5, "ONE")
     a.ldr_const(6, "MAT_15")
     a.fmls_2d(5, 6, 1)           # 1 - 1.5 * b
-    a.fdiv_2d(28, 4, 5)
+    # Guard wholesale maturity denominator pole: require (1 - 1.5*b) > 0 for non-retail lanes
+    a.ldr_const(1, "ONE")
+    a.mov_16b(2, 11)             # mask_retail -> safe denominator 1.0
+    a.bsl_16b(2, 1, 5)           # v2 = mat_den
+    a.ldr_const(1, "ZERO")
+    a.fcmgt_2d(6, 2, 1)          # v6 = all-1s iff mat_den > 0.0 (false for <=0 or NaN)
+    a.umov_x(0, 6, 0)
+    a.umov_x(1, 6, 1)
+    a.and_reg(17, 17, 0)
+    a.and_reg(17, 17, 1)
+    a.fdiv_2d(28, 4, 2)
     a.ldr_const(1, "ONE")
     a.mov_16b(2, 11)             # mask_retail -> mat = 1.0
     a.bsl_16b(2, 1, 28)
@@ -1432,6 +1454,16 @@ def emit_cre31_pair_kernel(a: AArch64Asm) -> None:
     a.fsub_2d(0, 0, 25)          # Phi(z) - PD
     a.fmul_2d(0, 0, 26)          # LGD * (Phi(z) - PD)
     a.fmul_2d(28, 0, 28)         # v28 = K
+
+    # Guard K >= 0 and finite (<= DBL_MAX); catches negative K, NaN, and +/-Inf
+    a.fcmge_zero_2d(2, 28)
+    a.ldr_const(3, "DBL_MAX")
+    a.fcmge_2d(4, 3, 28)
+    a.and_16b(2, 2, 4)
+    a.umov_x(0, 2, 0)
+    a.umov_x(1, 2, 1)
+    a.and_reg(17, 17, 0)
+    a.and_reg(17, 17, 1)
 
     # 6. EL = PD * LGD * EAD; RWA = scale_12_5 * K * EAD
     a.ldr_q(3, SP, 112)          # EAD
@@ -1522,24 +1554,7 @@ def emit_program(a: AArch64Asm) -> None:
     a.svc()
     a.b_cond("cs", "exit_2")
 
-    # 4. Aliasing check BEFORE O_TRUNC: stat64(out_path, &st_out)
-    a.ldr_x(0, SP, 8)
-    a.add_imm(1, SP, 336, allow_sp=True)
-    a.movz(16, SYS_STAT64)
-    a.svc()
-    a.b_cond("cs", "no_alias")   # out_path doesn't exist yet -> safe!
-    # Compare st_dev (32-bit at +0) and st_ino (64-bit at +8)
-    a.ldr_w(0, SP, 192 + STAT_ST_DEV_OFF)
-    a.ldr_w(1, SP, 336 + STAT_ST_DEV_OFF)
-    a.cmp_w_reg(0, 1)
-    a.b_cond("ne", "no_alias")
-    a.ldr_x(0, SP, 192 + STAT_ST_INO_OFF)
-    a.ldr_x(1, SP, 336 + STAT_ST_INO_OFF)
-    a.cmp_reg(0, 1)
-    a.b_cond("eq", "exit_3")
-    a.label("no_alias")
-
-    # 5. Check in_size >= 64
+    # 4. Check in_size >= 64 (aliasing is checked TOCTOU-free via fstat64 on opened out_fd)
     a.ldr_x(0, SP, 192 + STAT_ST_SIZE_OFF)
     a.str_x(0, SP, 16)           # save in_size
     a.cmp_imm(0, 64)
@@ -1590,6 +1605,10 @@ def emit_program(a: AArch64Asm) -> None:
     a.mov_imm64(0, 0xFFFFFFFFFFFFFFF0)
     a.and_reg(1, 23, 0)
     a.cbnz(1, "exit_4")
+    # Reject flag 0x2 (legacy 3bp PD floor) when flag 0x1 (input floors) is unset
+    a.tbz(23, 1, "flags_valid")
+    a.tbz(23, 0, "exit_4")
+    a.label("flags_valid")
 
     # Validate header confidence (finite, 0.5 <= c < 1.0) & floor (finite, 0 <= f <= 1)
     a.ldr_x(0, 19, 24)
@@ -1741,37 +1760,17 @@ def emit_program(a: AArch64Asm) -> None:
     a.label("out_sz_summary_only")
     a.str_x(2, SP, 24)           # save out_size
 
-    a.ldr_x(0, SP, 8)            # out_path
-    a.movz(1, O_RDWR_CREAT_TRUNC)
-    a.movz(2, 0o644)
-    a.movz(16, SYS_OPEN)
-    a.svc()
-    a.b_cond("cs", "exit_7")
-    a.mov_reg(25, 0)             # x25 = out_fd
+    # TOCTOU-free open (NO O_TRUNC) -> fstat64(out_fd) -> alias check -> ftruncate(0) -> ftruncate(out_size) -> mmap
+    a.bl("open_output_safe")
 
-    a.mov_reg(0, 25)
-    a.ldr_x(1, SP, 24)
-    a.movz(16, SYS_FTRUNCATE)
-    a.svc()
-    a.b_cond("cs", "exit_7")
-
-    a.movz(0, 0)
-    a.ldr_x(1, SP, 24)
-    a.movz(2, PROT_RW)
-    a.movz(3, MAP_SHARED)
-    a.mov_reg(4, 25)
-    a.movz(5, 0)
-    a.movz(16, SYS_MMAP)
-    a.svc()
-    a.b_cond("cs", "exit_7")
-    a.mov_reg(20, 0)             # x20 = out_base
-
-    # Compute out_exp_base = out_base + 64 + s * 40
+    # Compute out_exp_base = out_base + 64 + s * 40 (only when full per-exposure output active)
+    a.tbnz(23, 3, "skip_out_exp_base")
     a.movz(0, 40)
     a.mul(1, 22, 0)
     a.add_imm(1, 1, 64)
     a.add_reg(1, 20, 1)
     a.str_x(1, SP, 56)
+    a.label("skip_out_exp_base")
 
     # Set scale_12_5 slot at [sp + 80]
     a.ldr_const(0, "RWA_125")
@@ -1830,6 +1829,7 @@ def emit_program(a: AArch64Asm) -> None:
     a.str_d(23, SP, 40)          # total_sa_rwa
 
     # --- Outer Scenario Loop: s_idx = 0 .. n_scenarios - 1 ---
+    a.mov_imm64(17, 0xFFFFFFFFFFFFFFFF)  # sticky runtime domain/pole/K validity mask
     a.movz(0, 0)
     a.str_x(0, SP, 160)          # s_idx = 0
     a.label("scenario_loop")
@@ -1908,28 +1908,24 @@ def emit_program(a: AArch64Asm) -> None:
     # --- Odd Tail Element (if N is odd) ---
     a.label("exp_odd_tail")
     a.tbz(21, 0, "scenario_store")
-    # Load last element into lane 0; safe zero-EAD dummy into lane 1
-    a.ldr_const(25, "R_012")     # lane 1 dummy pd = 0.12 (valid)
-    a.ldr_x_reg(0, 4, 14)
-    a.ins_d(25, 0, 0)
-    a.ldr_const(26, "ZERO")      # lane 1 dummy lgd = 0.0
-    a.ldr_x_reg(0, 5, 14)
-    a.ins_d(26, 0, 0)
-    a.ldr_const(1, "ZERO")       # lane 1 dummy ead = 0.0 -> adds 0.0 to totals!
+    # Duplicate lane 0 into lane 1 for pd/lgd/m/s/cls so lane 1 never causes false pole errors,
+    # and set lane 1 EAD = 0.0 so lane 1 contributes 0.0 to EL and RWA accumulators.
+    a.ldr_d_reg(25, 4, 14)
+    a.dup_2d_elem0(25, 25)
+    a.ldr_d_reg(26, 5, 14)
+    a.dup_2d_elem0(26, 26)
+    a.ldr_const(1, "ZERO")
     a.ldr_x_reg(0, 6, 14)
     a.ins_d(1, 0, 0)
     a.str_q(1, SP, 96)
-    a.ldr_const(1, "MAT_25")     # lane 1 dummy m = 2.5
-    a.ldr_x_reg(0, 7, 14)
-    a.ins_d(1, 0, 0)
+    a.ldr_d_reg(1, 7, 14)
+    a.dup_2d_elem0(1, 1)
     a.str_q(1, SP, 112)
-    a.ldr_const(1, "SME_50")     # lane 1 dummy s = 50.0
-    a.ldr_x_reg(0, 8, 14)
-    a.ins_d(1, 0, 0)
+    a.ldr_d_reg(1, 8, 14)
+    a.dup_2d_elem0(1, 1)
     a.str_q(1, SP, 128)
-    a.ldr_const(29, "CLS_0")     # lane 1 dummy cls = 0
-    a.ldr_x_reg(0, 10, 14)
-    a.ins_d(29, 0, 0)
+    a.ldr_d_reg(29, 10, 14)
+    a.dup_2d_elem0(29, 29)
 
     a.bl("cre31_pair_kernel")
 
@@ -1952,6 +1948,17 @@ def emit_program(a: AArch64Asm) -> None:
     a.ldr_d(2, SP, 152)          # output_floor_pct
     a.fmul_d(2, 1, 2)            # floor_pct * total_sa_rwa
     a.fmax_d(2, 23, 2)           # floored_rwa = max(irb_rwa, floor * sa_rwa)
+
+    # Reject any runtime pole/K<0/pd<DBL_MIN or non-finite output/aggregate (exit 6, no IRBO header)
+    a.add_imm(3, 17, 1)
+    a.cbnz(3, "cleanup_exit_6")
+    a.movz(4, 0x7FF)
+    for dreg in (0, 22, 23, 1, 2):
+        a.fmov_x_d(3, dreg)
+        a.lsr_imm(3, 3, 52)
+        a.and_reg(3, 3, 4)
+        a.cmp_reg(3, 4)
+        a.b_cond("eq", "cleanup_exit_6")
 
     a.ldr_x(12, SP, 160)         # s_idx
     a.movz(3, 40)
@@ -2044,50 +2051,34 @@ def emit_program(a: AArch64Asm) -> None:
     a.sub_imm(3, 3, 1)
     a.cbnz(3, "probe_fin_loop")
 
-    # Domain check: 0 < p_in < 1 and x_log_in > 0 (exit 6)
+    # Domain check: DBL_MIN <= p_in < 1, x_exp_in <= 709.0, x_log_in >= DBL_MIN (exit 6)
     a.lsl_imm(11, 21, 3)         # n_bytes = n * 8
     a.add_imm(4, 19, 64)         # z_in
     a.add_reg(5, 4, 11)          # p_in
     a.add_reg(6, 5, 11)          # x_exp_in
     a.add_reg(7, 6, 11)          # x_log_in
     a.ldr_const(1, "ONE")
+    a.ldr_const(2, "DBL_MIN")
+    a.ldr_const(3, "EXP_MAX_PROBE")
     a.movz(9, 0)
     a.label("probe_dom_loop")
     a.ldr_d_reg(0, 5, 9)
-    a.fcmp_d_zero(0)
-    a.b_cond("le", "exit_6")
-    a.fcmp_d(0, 1)
+    a.fcmp_d(0, 2)               # p_in >= DBL_MIN (rejects <=0 and positive subnormals)
+    a.b_cond("lt", "exit_6")
+    a.fcmp_d(0, 1)               # p_in < 1.0
     a.b_cond("ge", "exit_6")
+    a.ldr_d_reg(0, 6, 9)
+    a.fcmp_d(0, 3)               # x_exp_in <= 709.0 (prevents exp2 exponent overflow)
+    a.b_cond("gt", "exit_6")
     a.ldr_d_reg(0, 7, 9)
-    a.fcmp_d_zero(0)
-    a.b_cond("le", "exit_6")
+    a.fcmp_d(0, 2)               # x_log_in >= DBL_MIN (rejects <=0 and positive subnormals)
+    a.b_cond("lt", "exit_6")
     a.add_imm(9, 9, 8)
     a.cmp_reg(9, 11)
     a.b_cond("lo", "probe_dom_loop")
 
-    # Open/ftruncate/mmap output
-    a.ldr_x(0, SP, 8)
-    a.movz(1, O_RDWR_CREAT_TRUNC)
-    a.movz(2, 0o644)
-    a.movz(16, SYS_OPEN)
-    a.svc()
-    a.b_cond("cs", "exit_7")
-    a.mov_reg(25, 0)
-    a.mov_reg(0, 25)
-    a.ldr_x(1, SP, 24)
-    a.movz(16, SYS_FTRUNCATE)
-    a.svc()
-    a.b_cond("cs", "exit_7")
-    a.movz(0, 0)
-    a.ldr_x(1, SP, 24)
-    a.movz(2, PROT_RW)
-    a.movz(3, MAP_SHARED)
-    a.mov_reg(4, 25)
-    a.movz(5, 0)
-    a.movz(16, SYS_MMAP)
-    a.svc()
-    a.b_cond("cs", "exit_7")
-    a.mov_reg(20, 0)
+    # TOCTOU-free open (NO O_TRUNC) -> fstat64(out_fd) -> alias check -> ftruncate -> mmap
+    a.bl("open_output_safe")
 
     a.lsl_imm(11, 21, 3)         # n_bytes
     a.add_imm(4, 19, 64)         # in_z
@@ -2167,9 +2158,113 @@ def emit_program(a: AArch64Asm) -> None:
     a.str_x(XZR, 20, 48)
     a.str_x(XZR, 20, 56)
 
+    a.mov_reg(0, 20)
+    a.ldr_x(1, SP, 24)
+    a.movz(16, SYS_MUNMAP)
+    a.svc()
+    a.mov_reg(0, 25)
+    a.movz(16, SYS_CLOSE)
+    a.svc()
+    a.mov_reg(0, 19)
+    a.ldr_x(1, SP, 16)
+    a.movz(16, SYS_MUNMAP)
+    a.svc()
+    a.mov_reg(0, 24)
+    a.movz(16, SYS_CLOSE)
+    a.svc()
     a.movz(0, 0)
     a.movz(16, SYS_EXIT)
     a.svc()
+
+    # --- TOCTOU-Free Output Open, fstat64 Alias Check, ftruncate(0/out_size), mmap ---
+    # Leaf routine: uses caller's SP directly (no SP adjustment), sets x25=out_fd, x20=out_base.
+    a.label("open_output_safe")
+    a.ldr_x(0, SP, 8)            # out_path
+    a.movz(1, O_RDWR_CREAT)      # O_RDWR | O_CREAT (NO O_TRUNC!)
+    a.movz(2, 0o644)
+    a.movz(16, SYS_OPEN)
+    a.svc()
+    a.b_cond("cs", "exit_7")
+    a.mov_reg(25, 0)             # x25 = out_fd
+
+    # fstat64(out_fd, &st_out) -- fail closed on error!
+    a.mov_reg(0, 25)
+    a.add_imm(1, SP, 336, allow_sp=True)
+    a.movz(16, SYS_FSTAT64)
+    a.svc()
+    a.b_cond("cs", "out_open_fail_7")
+
+    # Compare (st_dev, st_ino) between opened in_fd and opened out_fd BEFORE any ftruncate!
+    a.ldr_w(0, SP, 192 + STAT_ST_DEV_OFF)
+    a.ldr_w(1, SP, 336 + STAT_ST_DEV_OFF)
+    a.cmp_w_reg(0, 1)
+    a.b_cond("ne", "open_out_no_alias")
+    a.ldr_x(0, SP, 192 + STAT_ST_INO_OFF)
+    a.ldr_x(1, SP, 336 + STAT_ST_INO_OFF)
+    a.cmp_reg(0, 1)
+    a.b_cond("eq", "out_alias_exit_3")
+
+    a.label("open_out_no_alias")
+    # First truncate to 0, then size to out_size (guarantees zeroed header if compute fails)
+    a.mov_reg(0, 25)
+    a.movz(1, 0)
+    a.movz(16, SYS_FTRUNCATE)
+    a.svc()
+    a.b_cond("cs", "out_open_fail_7")
+
+    a.mov_reg(0, 25)
+    a.ldr_x(1, SP, 24)
+    a.movz(16, SYS_FTRUNCATE)
+    a.svc()
+    a.b_cond("cs", "out_open_fail_7")
+
+    a.movz(0, 0)
+    a.ldr_x(1, SP, 24)
+    a.movz(2, PROT_RW)
+    a.movz(3, MAP_SHARED)
+    a.mov_reg(4, 25)
+    a.movz(5, 0)
+    a.movz(16, SYS_MMAP)
+    a.svc()
+    a.b_cond("cs", "out_open_fail_7")
+    a.mov_reg(20, 0)
+    a.ret()
+
+    a.label("out_alias_exit_3")
+    a.mov_reg(0, 25)
+    a.movz(16, SYS_CLOSE)
+    a.svc()
+    a.mov_reg(0, 19)
+    a.ldr_x(1, SP, 16)
+    a.movz(16, SYS_MUNMAP)
+    a.svc()
+    a.mov_reg(0, 24)
+    a.movz(16, SYS_CLOSE)
+    a.svc()
+    a.b("exit_3")
+
+    a.label("out_open_fail_7")
+    a.mov_reg(0, 25)
+    a.movz(16, SYS_CLOSE)
+    a.svc()
+    a.b("exit_7")
+
+    a.label("cleanup_exit_6")
+    a.mov_reg(0, 20)
+    a.ldr_x(1, SP, 24)
+    a.movz(16, SYS_MUNMAP)
+    a.svc()
+    a.mov_reg(0, 25)
+    a.movz(16, SYS_CLOSE)
+    a.svc()
+    a.mov_reg(0, 19)
+    a.ldr_x(1, SP, 16)
+    a.movz(16, SYS_MUNMAP)
+    a.svc()
+    a.mov_reg(0, 24)
+    a.movz(16, SYS_CLOSE)
+    a.svc()
+    a.b("exit_6")
 
     # --- Deterministic Exit Stubs (1..7) ---
     for code in range(1, 8):
