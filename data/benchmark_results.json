@@ -1,0 +1,487 @@
+{
+  "generated_utc": "2026-12-24T14:44:08Z",
+  "platform": {
+    "cpu": "Apple M4",
+    "arch": "arm64",
+    "os": "Darwin 27.3.1"
+  },
+  "binaries": {
+    "irb_arm64": {
+      "path": "dist/irb_arm64",
+      "bytes": 16752,
+      "sha256": "ac6ecf6faea0ec5d966e2b5f9efd8b38618183b88712d524418865515bee072c",
+      "opcodes": {
+        "total_insns": 1240,
+        "neon_2d_insns": 266,
+        "neon_16b_insns": 124,
+        "x18_hits": 0,
+        "bad_or_udf_insns": 0
+      }
+    },
+    "irb_c_simd": {
+      "path": "baselines/c/irb_c_simd",
+      "bytes": 33816,
+      "sha256": "524efbe10de34fb0c1aa6956205885c124b1852b73b0bda420225c8233d55f70"
+    },
+    "irb_c": {
+      "path": "baselines/c/irb_c",
+      "bytes": 33832,
+      "sha256": "0bf3148cf8f28395935af8f1fe9881b494e029a686ce4e2cf238dd0771641659"
+    }
+  },
+  "mpmath_50digit_audit": {
+    "binary": "dist/irb_arm64",
+    "probe_points": 101,
+    "max_rel_err_phi": 6.601697272309871e-15,
+    "max_rel_err_phi_inv": 2.0349225159851494e-16,
+    "max_rel_err_exp": 1.0872549536027992e-16,
+    "max_rel_err_log": 9.54105640266816e-17,
+    "cre31_max_rel_err_R": 9.838330794369207e-17,
+    "cre31_max_rel_err_K": 1.1243320534448754e-15,
+    "cre31_max_rel_err_RWA": 1.0726649166786389e-15
+  },
+  "hsbc_pillar3_2025": {
+    "cre31_raw_100x": {
+      "n_performing_bands": 63,
+      "oracle_max_rel_err_rwa": 4.251473046002738e-15,
+      "total_ead_bn": 921.2,
+      "total_hsbc_rwa_bn": 269.9,
+      "total_model_rwa_bn": 238.52,
+      "total_model_el_bn": 2.282,
+      "total_sa_rwa_bn": 615.45,
+      "output_floor_725_bn": 446.2,
+      "floored_rwa_bn": 446.2,
+      "total_diff_pct": -11.63,
+      "portfolios": [
+        {
+          "portfolio": "AIRB_Corporate_Other",
+          "asset_class": 0,
+          "ead_bn": 373.2,
+          "hsbc_reported_rwa_bn": 178.3,
+          "model_rwa_bn": 162.35,
+          "model_el_bn": 1.16,
+          "sa_rwa_bn": 373.2,
+          "obligors": 47905,
+          "diff_pct": -8.94
+        },
+        {
+          "portfolio": "AIRB_Corporate_SME",
+          "asset_class": 1,
+          "ead_bn": 9.4,
+          "hsbc_reported_rwa_bn": 5.7,
+          "model_rwa_bn": 6.55,
+          "model_el_bn": 0.07,
+          "sa_rwa_bn": 7.99,
+          "obligors": 5770,
+          "diff_pct": 14.9
+        },
+        {
+          "portfolio": "AIRB_Institutions",
+          "asset_class": 2,
+          "ead_bn": 85.4,
+          "hsbc_reported_rwa_bn": 15.4,
+          "model_rwa_bn": 15.08,
+          "model_el_bn": 0.028,
+          "sa_rwa_bn": 34.16,
+          "obligors": 3111,
+          "diff_pct": -2.11
+        },
+        {
+          "portfolio": "AIRB_Retail_Mortgage_NonSME",
+          "asset_class": 3,
+          "ead_bn": 349.5,
+          "hsbc_reported_rwa_bn": 42.0,
+          "model_rwa_bn": 31.13,
+          "model_el_bn": 0.246,
+          "sa_rwa_bn": 122.32,
+          "obligors": 1589471,
+          "diff_pct": -25.88
+        },
+        {
+          "portfolio": "AIRB_Retail_QRRE",
+          "asset_class": 4,
+          "ead_bn": 72.3,
+          "hsbc_reported_rwa_bn": 16.4,
+          "model_rwa_bn": 12.65,
+          "model_el_bn": 0.498,
+          "sa_rwa_bn": 54.23,
+          "obligors": 23989757,
+          "diff_pct": -22.85
+        },
+        {
+          "portfolio": "AIRB_Retail_Other_NonSME",
+          "asset_class": 5,
+          "ead_bn": 31.4,
+          "hsbc_reported_rwa_bn": 12.1,
+          "model_rwa_bn": 10.76,
+          "model_el_bn": 0.281,
+          "sa_rwa_bn": 23.55,
+          "obligors": 1039376,
+          "diff_pct": -11.09
+        }
+      ]
+    },
+    "crr2_raw_106x": {
+      "n_performing_bands": 63,
+      "oracle_max_rel_err_rwa": 4.0108236283044706e-15,
+      "total_ead_bn": 921.2,
+      "total_hsbc_rwa_bn": 269.9,
+      "total_model_rwa_bn": 252.83,
+      "total_model_el_bn": 2.282,
+      "total_sa_rwa_bn": 615.45,
+      "output_floor_725_bn": 446.2,
+      "floored_rwa_bn": 446.2,
+      "total_diff_pct": -6.33,
+      "portfolios": [
+        {
+          "portfolio": "AIRB_Corporate_Other",
+          "asset_class": 0,
+          "ead_bn": 373.2,
+          "hsbc_reported_rwa_bn": 178.3,
+          "model_rwa_bn": 172.09,
+          "model_el_bn": 1.16,
+          "sa_rwa_bn": 373.2,
+          "obligors": 47905,
+          "diff_pct": -3.48
+        },
+        {
+          "portfolio": "AIRB_Corporate_SME",
+          "asset_class": 1,
+          "ead_bn": 9.4,
+          "hsbc_reported_rwa_bn": 5.7,
+          "model_rwa_bn": 6.94,
+          "model_el_bn": 0.07,
+          "sa_rwa_bn": 7.99,
+          "obligors": 5770,
+          "diff_pct": 21.79
+        },
+        {
+          "portfolio": "AIRB_Institutions",
+          "asset_class": 2,
+          "ead_bn": 85.4,
+          "hsbc_reported_rwa_bn": 15.4,
+          "model_rwa_bn": 15.98,
+          "model_el_bn": 0.028,
+          "sa_rwa_bn": 34.16,
+          "obligors": 3111,
+          "diff_pct": 3.77
+        },
+        {
+          "portfolio": "AIRB_Retail_Mortgage_NonSME",
+          "asset_class": 3,
+          "ead_bn": 349.5,
+          "hsbc_reported_rwa_bn": 42.0,
+          "model_rwa_bn": 33.0,
+          "model_el_bn": 0.246,
+          "sa_rwa_bn": 122.32,
+          "obligors": 1589471,
+          "diff_pct": -21.43
+        },
+        {
+          "portfolio": "AIRB_Retail_QRRE",
+          "asset_class": 4,
+          "ead_bn": 72.3,
+          "hsbc_reported_rwa_bn": 16.4,
+          "model_rwa_bn": 13.41,
+          "model_el_bn": 0.498,
+          "sa_rwa_bn": 54.23,
+          "obligors": 23989757,
+          "diff_pct": -18.22
+        },
+        {
+          "portfolio": "AIRB_Retail_Other_NonSME",
+          "asset_class": 5,
+          "ead_bn": 31.4,
+          "hsbc_reported_rwa_bn": 12.1,
+          "model_rwa_bn": 11.4,
+          "model_el_bn": 0.281,
+          "sa_rwa_bn": 23.55,
+          "obligors": 1039376,
+          "diff_pct": -5.75
+        }
+      ]
+    },
+    "cre31_floored_100x": {
+      "n_performing_bands": 63,
+      "oracle_max_rel_err_rwa": 4.251473046002738e-15,
+      "total_ead_bn": 921.2,
+      "total_hsbc_rwa_bn": 269.9,
+      "total_model_rwa_bn": 241.01,
+      "total_model_el_bn": 2.303,
+      "total_sa_rwa_bn": 615.45,
+      "output_floor_725_bn": 446.2,
+      "floored_rwa_bn": 446.2,
+      "total_diff_pct": -10.7,
+      "portfolios": [
+        {
+          "portfolio": "AIRB_Corporate_Other",
+          "asset_class": 0,
+          "ead_bn": 373.2,
+          "hsbc_reported_rwa_bn": 178.3,
+          "model_rwa_bn": 162.35,
+          "model_el_bn": 1.16,
+          "sa_rwa_bn": 373.2,
+          "obligors": 47905,
+          "diff_pct": -8.94
+        },
+        {
+          "portfolio": "AIRB_Corporate_SME",
+          "asset_class": 1,
+          "ead_bn": 9.4,
+          "hsbc_reported_rwa_bn": 5.7,
+          "model_rwa_bn": 6.55,
+          "model_el_bn": 0.07,
+          "sa_rwa_bn": 7.99,
+          "obligors": 5770,
+          "diff_pct": 14.9
+        },
+        {
+          "portfolio": "AIRB_Institutions",
+          "asset_class": 2,
+          "ead_bn": 85.4,
+          "hsbc_reported_rwa_bn": 15.4,
+          "model_rwa_bn": 16.54,
+          "model_el_bn": 0.03,
+          "sa_rwa_bn": 34.16,
+          "obligors": 3111,
+          "diff_pct": 7.43
+        },
+        {
+          "portfolio": "AIRB_Retail_Mortgage_NonSME",
+          "asset_class": 3,
+          "ead_bn": 349.5,
+          "hsbc_reported_rwa_bn": 42.0,
+          "model_rwa_bn": 31.13,
+          "model_el_bn": 0.246,
+          "sa_rwa_bn": 122.32,
+          "obligors": 1589471,
+          "diff_pct": -25.88
+        },
+        {
+          "portfolio": "AIRB_Retail_QRRE",
+          "asset_class": 4,
+          "ead_bn": 72.3,
+          "hsbc_reported_rwa_bn": 16.4,
+          "model_rwa_bn": 13.58,
+          "model_el_bn": 0.515,
+          "sa_rwa_bn": 54.23,
+          "obligors": 23989757,
+          "diff_pct": -17.17
+        },
+        {
+          "portfolio": "AIRB_Retail_Other_NonSME",
+          "asset_class": 5,
+          "ead_bn": 31.4,
+          "hsbc_reported_rwa_bn": 12.1,
+          "model_rwa_bn": 10.85,
+          "model_el_bn": 0.281,
+          "sa_rwa_bn": 23.55,
+          "obligors": 1039376,
+          "diff_pct": -10.32
+        }
+      ]
+    }
+  },
+  "benchmark_stress_9m": {
+    "n_exposures": 1000000,
+    "n_scenarios": 9,
+    "total_evals": 9000000,
+    "parity_max_rel_vs_neon_c": 3.31822841278595e-16,
+    "parity_max_rel_vs_scalar_c": 6.484253105221541e-14,
+    "engines": {
+      "irb_arm64": {
+        "reps": 7,
+        "median_ns": 291929375,
+        "min_ns": 284621916,
+        "max_ns": 310446291,
+        "median_ms": 291.929,
+        "m_evals_per_sec": 30.829,
+        "cntfrq_hz": 24000000
+      },
+      "irb_c_simd": {
+        "reps": 7,
+        "median_ns": 330778904,
+        "min_ns": 325757979,
+        "max_ns": 333183752,
+        "median_ms": 330.779,
+        "m_evals_per_sec": 27.209,
+        "cntfrq_hz": 1000000000
+      },
+      "irb_c": {
+        "reps": 7,
+        "median_ns": 507602711,
+        "min_ns": 496531871,
+        "max_ns": 513052983,
+        "median_ms": 507.603,
+        "m_evals_per_sec": 17.73,
+        "cntfrq_hz": 1000000000
+      },
+      "python_scipy": {
+        "reps": 7,
+        "median_ns": 413135416,
+        "min_ns": 409272625,
+        "max_ns": 543667542,
+        "median_ms": 413.135,
+        "m_evals_per_sec": 21.785
+      }
+    },
+    "speedups": {
+      "arm64_vs_irb_c_simd": 1.133,
+      "arm64_vs_irb_c": 1.739,
+      "arm64_vs_python_scipy": 1.415
+    },
+    "scenario_summary": [
+      {
+        "scenario_idx": 0,
+        "pd_mult": 1.0,
+        "lgd_add": 0.0,
+        "total_ead": 62065121.21881226,
+        "total_el": 53338.81040611531,
+        "total_irb_rwa": 11917672.239654973,
+        "total_sa_rwa": 41529655.95401195,
+        "floored_rwa": 30109000.56665866
+      },
+      {
+        "scenario_idx": 1,
+        "pd_mult": 1.0,
+        "lgd_add": 0.05,
+        "total_ead": 62065121.21881226,
+        "total_el": 62861.492269530485,
+        "total_irb_rwa": 13845772.941935545,
+        "total_sa_rwa": 41529655.95401195,
+        "floored_rwa": 30109000.56665866
+      },
+      {
+        "scenario_idx": 2,
+        "pd_mult": 1.0,
+        "lgd_add": 0.1,
+        "total_ead": 62065121.21881226,
+        "total_el": 72368.78058655262,
+        "total_irb_rwa": 15773220.54583447,
+        "total_sa_rwa": 41529655.95401195,
+        "floored_rwa": 30109000.56665866
+      },
+      {
+        "scenario_idx": 3,
+        "pd_mult": 1.5,
+        "lgd_add": 0.0,
+        "total_ead": 62065121.21881226,
+        "total_el": 78571.74414847238,
+        "total_irb_rwa": 14655370.204266163,
+        "total_sa_rwa": 41529655.95401195,
+        "floored_rwa": 30109000.56665866
+      },
+      {
+        "scenario_idx": 4,
+        "pd_mult": 1.5,
+        "lgd_add": 0.05,
+        "total_ead": 62065121.21881226,
+        "total_el": 92726.53456155644,
+        "total_irb_rwa": 17074194.71011417,
+        "total_sa_rwa": 41529655.95401195,
+        "floored_rwa": 30109000.56665866
+      },
+      {
+        "scenario_idx": 5,
+        "pd_mult": 1.5,
+        "lgd_add": 0.1,
+        "total_ead": 62065121.21881226,
+        "total_el": 106860.2155932555,
+        "total_irb_rwa": 19492214.210782405,
+        "total_sa_rwa": 41529655.95401195,
+        "floored_rwa": 30109000.56665866
+      },
+      {
+        "scenario_idx": 6,
+        "pd_mult": 2.5,
+        "lgd_add": 0.0,
+        "total_ead": 62065121.21881226,
+        "total_el": 130142.64295663647,
+        "total_irb_rwa": 19216410.073811196,
+        "total_sa_rwa": 41529655.95401195,
+        "floored_rwa": 30109000.56665866
+      },
+      {
+        "scenario_idx": 7,
+        "pd_mult": 2.5,
+        "lgd_add": 0.05,
+        "total_ead": 62065121.21881226,
+        "total_el": 153672.98536873545,
+        "total_irb_rwa": 22453489.242075413,
+        "total_sa_rwa": 41529655.95401195,
+        "floored_rwa": 30109000.56665866
+      },
+      {
+        "scenario_idx": 8,
+        "pd_mult": 2.5,
+        "lgd_add": 0.1,
+        "total_ead": 62065121.21881226,
+        "total_el": 177169.74292483408,
+        "total_irb_rwa": 25689449.42050407,
+        "total_sa_rwa": 41529655.95401195,
+        "floored_rwa": 30109000.56665866
+      }
+    ]
+  },
+  "benchmark_full_1m": {
+    "n_exposures": 1000000,
+    "n_scenarios": 1,
+    "total_evals": 1000000,
+    "parity_max_rel_vs_neon_c": 0.0,
+    "parity_max_rel_vs_scalar_c": 3.2472098722332245e-14,
+    "engines": {
+      "irb_arm64": {
+        "reps": 7,
+        "median_ns": 34366708,
+        "min_ns": 33760541,
+        "max_ns": 36367791,
+        "median_ms": 34.367,
+        "m_evals_per_sec": 29.098,
+        "cntfrq_hz": 24000000
+      },
+      "irb_c_simd": {
+        "reps": 7,
+        "median_ns": 39385902,
+        "min_ns": 38589569,
+        "max_ns": 41675844,
+        "median_ms": 39.386,
+        "m_evals_per_sec": 25.39,
+        "cntfrq_hz": 1000000000
+      },
+      "irb_c": {
+        "reps": 7,
+        "median_ns": 62440757,
+        "min_ns": 61399617,
+        "max_ns": 64065522,
+        "median_ms": 62.441,
+        "m_evals_per_sec": 16.015,
+        "cntfrq_hz": 1000000000
+      },
+      "python_scipy": {
+        "reps": 7,
+        "median_ns": 55682833,
+        "min_ns": 55609416,
+        "max_ns": 55995000,
+        "median_ms": 55.683,
+        "m_evals_per_sec": 17.959
+      }
+    },
+    "speedups": {
+      "arm64_vs_irb_c_simd": 1.146,
+      "arm64_vs_irb_c": 1.817,
+      "arm64_vs_python_scipy": 1.62
+    },
+    "scenario_summary": [
+      {
+        "scenario_idx": 0,
+        "pd_mult": 1.0,
+        "lgd_add": 0.0,
+        "total_ead": 62065121.21881226,
+        "total_el": 53338.81040611531,
+        "total_irb_rwa": 11917672.239654973,
+        "total_sa_rwa": 41529655.95401195,
+        "floored_rwa": 30109000.56665866
+      }
+    ]
+  }
+}

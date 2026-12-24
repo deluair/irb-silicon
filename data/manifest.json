@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "source": {
+    "issuer": "HSBC Holdings plc",
+    "document": "Pillar 3 Disclosures at 31 December 2025 (Table 44: UK CR6)",
+    "published_date": "2026-02-25",
+    "url": "https://www.hsbc.com/-/files/hsbc/investors/hsbc-results/2025/annual/pdfs/hsbc-holdings-plc/260225-pillar-3-disclosures-at-31-december-2025.pdf",
+    "regulatory_basis": "UK PRA Rulebook / CRR II (1.06x IRB scaling factor active at 31 Dec 2025; reconciled against BCBS CRE31 Basel III Final Reforms 1.00x and CRR II 1.06x)"
+  },
+  "files": {
+    "data/raw/hsbc_pillar3_2025.pdf": {
+      "sha256": "eb64c8f0fcd32648512979886bceddba7128558761c07948b50f6ecfa83a32f7",
+      "bytes": 985845
+    },
+    "data/hsbc_cr6.csv": {
+      "sha256": "f19227d2b5ecb4370b23a30745111e9d25e5ae7950c95d3fb5082693ee2d1b1e",
+      "bytes": 18590
+    }
+  }
+}
