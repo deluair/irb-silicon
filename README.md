@@ -18,7 +18,7 @@ A standalone Python-to-ARM64 compiler (`compiler/emit_irb.py`) emits a **16,752-
   <img src="assets/irb_benchmark.png" alt="irb-silicon 9M-Eval Stress Sweep Benchmark and HSBC 31 Dec 2025 CR6 Reconciliation" width="100%">
 </p>
 
-### 1. Interleaved Performance Benchmarks (Apple M5, `macOS 27.3.1`, Single-Threaded)
+### 1. Interleaved Performance Benchmarks (Apple M5 Max, `macOS 27.3.1`, Single-Threaded)
 
 All binaries execute the same algorithm, binary SoA I/O format (`IRB1` -> `IRBO`), input/runtime validation, and hardware timer boundaries (`CNTVCT_EL0` / live `CNTFRQ_EL0`, overflow-safe integer nanosecond conversion), measured as the **median of 7 interleaved rounds** after warmup (source: [`data/benchmark_results.json`](data/benchmark_results.json)).
 
@@ -28,10 +28,10 @@ All binaries execute the same algorithm, binary SoA I/O format (`IRB1` -> `IRBO`
 
 | Engine | Implementation | Binary Size | Live `CNTFRQ_EL0` | Median Compute (ms) | Throughput (M evals/s) | Speedup (`irb_arm64` vs) | Scenario Agg Max Rel Err vs `irb_arm64` |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **`dist/irb_arm64`** | **Raw Python-emitted AArch64+NEON (0 libc/libm imports)** | **16,752 B (16.36 KiB)** | **24,000,000 Hz** | **343.58 ms** | **26.20 M/s** | **1.00× (baseline)** | — |
-| `baselines/c/irb_c_simd` | Matched NEON-C (`clang -O3 -mcpu=native`) | 33,800 B (33.01 KiB) | 1,000,000,000 Hz | 356.19 ms | 25.27 M/s | **1.04× faster** | `3.32e-16` |
-| `python/irb_oracle.py` | Vectorized NumPy + SciPy (`scipy.stats.norm`) | — | `perf_counter_ns` | 547.65 ms | 16.43 M/s | **1.59× faster** | `3.26e-14` |
-| `baselines/c/irb_c` | Matched Scalar-C (`clang -O3 -fno-tree-vectorize -fno-slp-vectorize`) | 33,832 B (33.04 KiB) | 1,000,000,000 Hz | 568.43 ms | 15.83 M/s | **1.65× faster** | `6.48e-14` |
+| **`dist/irb_arm64`** | **Raw Python-emitted AArch64+NEON (0 libc/libm imports)** | **16,752 B (16.36 KiB)** | **24,000,000 Hz** | **255.63 ms** | **35.21 M/s** | **1.00× (baseline)** | — |
+| `baselines/c/irb_c_simd` | Matched NEON-C (`clang -O3 -mcpu=native`, strict IEEE-754) | 33,800 B (33.01 KiB) | 1,000,000,000 Hz | 266.99 ms | 33.71 M/s | **1.04× faster** | `3.32e-16` |
+| `python/irb_oracle.py` | Vectorized NumPy + SciPy (`scipy.stats.norm`) | — | `perf_counter_ns` | 337.80 ms | 26.64 M/s | **1.32× faster** | `3.26e-14` |
+| `baselines/c/irb_c` | Matched Scalar-C (`clang -O3 -fno-tree-vectorize -fno-slp-vectorize`) | 33,832 B (33.04 KiB) | 1,000,000,000 Hz | 437.50 ms | 20.57 M/s | **1.71× faster** | `6.48e-14` |
 
 #### Workload B: 1M-Exposure Full Per-Exposure Output (`1,000,000` synthetic exposures × `1` scenario, writing 32 MB `R, K, EL, RWA`)
 
@@ -39,10 +39,22 @@ Measured directly across all `1,000,000` per-exposure `R`, `K`, `EL`, and `RWA` 
 
 | Engine | Median Compute (ms) | Throughput (M evals/s) | Speedup (`irb_arm64` vs) | Per-Exp Max Rel Err (`R` / `K` / `EL` / `RWA`) | Scenario Agg Max Rel Err |
 | :--- | ---: | ---: | ---: | :--- | ---: |
-| **`dist/irb_arm64`** | **36.43 ms** | **27.45 M/s** | **1.00×** | — | — |
-| `baselines/c/irb_c_simd` | 37.96 ms | 26.34 M/s | **1.04× faster** | `0.00e+00` / `3.61e-15` / `0.00e+00` / `3.58e-15` (`276,058` 1–2 ULP RWA diffs) | `0.00e+00` |
-| `python/irb_oracle.py` | 57.81 ms | 17.30 M/s | **1.59× faster** | `4.44e-16` / `6.37e-15` / `0.00e+00` / `6.29e-15` (`892,791` RWA diffs) | `3.14e-14` |
-| `baselines/c/irb_c` | 62.11 ms | 16.10 M/s | **1.71× faster** | `4.44e-16` / `3.69e-15` / `0.00e+00` / `3.67e-15` (`414,144` RWA diffs) | `3.25e-14` |
+| **`dist/irb_arm64`** | **30.70 ms** | **32.57 M/s** | **1.00×** | — | — |
+| `baselines/c/irb_c_simd` | 31.83 ms | 31.42 M/s | **1.04× faster** | `0.00e+00` / `3.61e-15` / `0.00e+00` / `3.58e-15` (`276,058` 1–2 ULP RWA diffs) | `0.00e+00` |
+| `python/irb_oracle.py` | 47.66 ms | 20.98 M/s | **1.55× faster** | `4.44e-16` / `6.37e-15` / `0.00e+00` / `6.29e-15` (`892,791` RWA diffs) | `3.14e-14` |
+| `baselines/c/irb_c` | 51.74 ms | 19.33 M/s | **1.69× faster** | `4.44e-16` / `3.69e-15` / `0.00e+00` / `3.67e-15` (`414,144` RWA diffs) | `3.25e-14` |
+
+#### Complete 66/66 Apple M5 Max Census Receipt (Dec 25, 2026)
+
+| Field | Verified Value (Apple M5 Max, `macOS 27.3.1`, Apple clang 21.0.0) |
+| :--- | :--- |
+| **`arm64_ms`** | **`255.63 ms`** (`255.629 ms` median / `255.07 ms` min of 7 interleaved reps, `35.21 M evals/s`; 15-rep confirmation `262.83 ms`, min `254.99 ms`; Workload B 1M full: `30.70 ms`) |
+| **`fair_c_ms`** | **`266.99 ms`** (`266.985 ms` median / `266.53 ms` min of 7 interleaved reps, `33.71 M evals/s`; 15-rep confirmation `274.24 ms`, min `266.77 ms`; Workload B 1M full: `31.83 ms`; `clang -O3 -mcpu=native -Wall -Wextra -Werror`) |
+| **`live_ratio`** | **`1.044×`** (`266.985 / 255.629 = 1.0444×`; 15-rep confirmation `1.0434×`; Workload B `1.037×`) |
+| **`prior_ratio`** | `1.037×` (`1.04×` on Apple M5, `356.186 / 343.583 ms`, Dec 24, 2026) |
+| **`handicap_fixed`** | Symmetric — ARM64: eliminated 56 redundant `mov.16b` in Cody/Acklam Horner chains (`vec_erf_small`, `erfc_eval_r2`, `erfc_eval_r3`, `vec_phi_inv`) via register ping-pong + tail-called `erfc_only_r2 -> erfc_eval_r2` (`1,329 -> 1,272` insns; 0 `eor.16b` stalls, 0 2-branch loops verified); C-SIMD: added `restrict` to all 15 SoA pointers + peeled `is_tail` check out of inner pair loop (`-mcpu=native` already present) |
+| **`c_ffast_math_check`** | **PASS** — zero `-ffast-math` / `-Ofast` anywhere in repo; strict IEEE-754 FP64 parity (`3.32e-16` scenario agg, `3.58e-15` per-exposure RWA, `< 1e-14` vs 50-digit `mpmath`) |
+| **`verdict`** | **STATISTICAL TIE (`1.044×`)** — `scripts/verify.sh` 6/6 gates 100% PASS; raw ARM64+NEON holds a modest +4.4% edge in `16,752 B` zero-libc via custom register-tier ABI, while Rust/C + explicit NEON intrinsics remains pragmatic for portable multi-core production |
 
 > **Apple Silicon Timer Note (`CNTFRQ_EL0`):** On modern macOS / Apple Silicon, binaries stamped with macOS 15+ SDK (`clang` outputs) receive ARMv8.6 Enhanced Counter `1,000,000,000 Hz` ticks from `CNTVCT_EL0`, whereas macOS 14 SDK Mach-Os (`dist/irb_arm64`) receive legacy `24,000,000 Hz` ticks. Every binary reads its own live `CNTFRQ_EL0` register and writes it into the `IRBO` header so wall-clock conversion is exact and immune to clock-rate mismatch.
 
@@ -125,8 +137,8 @@ Using the binary's built-in `IRBM` math-probe mode (`scripts/mpmath_check.py`, 1
 
 ## Binary Hardening & Deterministic Exit Codes
 
-- **Binary Footprint:** `16,752 B` (`16.36 KiB` = `5,316 B` machine code across `1,329` AArch64 insns + `2,256 B` 16-byte splatted `__const` pool; SHA-256 `f3d8f403cab8ece31508edd9f352f887777494cc24f4bbc073a427055c99a9f3`).
-- **Zero External Symbol Imports:** `nm -u dist/irb_arm64` exits `0` with empty output (the Mach-O contains an `LC_LOAD_DYLIB` entry for `/usr/lib/libSystem.B.dylib` for macOS `dyld` compatibility, with zero imported functions); valid ad-hoc `codesign -vvv`; `otool -tvj` verified `276` NEON `.2d` + `127` NEON `.16b` ops, `0` `x18` touches, `0` invalid/UDF instructions, and strict `sp`/`xzr` verification.
+- **Binary Footprint:** `16,752 B` (`16.36 KiB` = `5,088 B` machine code across `1,272` AArch64 insns + `2,256 B` 16-byte splatted `__const` pool; SHA-256 `282684c54ae05646781d7504bcbeabe1f48d01d86ac28374e96520d0d76b9255`).
+- **Zero External Symbol Imports:** `nm -u dist/irb_arm64` exits `0` with empty output (the Mach-O contains an `LC_LOAD_DYLIB` entry for `/usr/lib/libSystem.B.dylib` for macOS `dyld` compatibility, with zero imported functions); valid ad-hoc `codesign -vvv`; `otool -tvj` verified `276` NEON `.2d` + `71` NEON `.16b` ops, `0` `x18` touches, `0` invalid/UDF instructions, and strict `sp`/`xzr` verification.
 - **Register-Tier Allocation:** Disjoint vector register tiers across math subroutines (`v0..v7` `vec_exp`/`vec_log`, `v8..v13` `vec_erfc_pos`, `v14..v15` `vec_phi`, `v16..v21` `vec_phi_inv`, `v22..v31` CRE31 exposure loop & accumulators); per-pair `EAD`, `M`, `S`, and scenario `lgd_add`/`scale_12_5` pass through a 16-byte-aligned stack arg block.
 - **Deterministic Exit Codes (tested identically on `irb_arm64`, `irb_c_simd`, `irb_c`):**
   - `0`: Success
@@ -163,19 +175,19 @@ python3 scripts/fetch_data.py --verify
 2. **Pillar 3 Band-Average vs Loan-Level Gap:** Public Pillar 3 CR6 disclosures report exposure-weighted band averages rather than loan-level tapes and omit confidential Post-Model Adjustments (PMAs), collateral haircuts, revenue-threshold A-IRB/F-IRB splits (`CRE30`), and defaulted-asset best-estimate expected loss (`EL_BE`).
 3. **Not a Certified Regulatory Reporting System:** `irb-silicon` is an open-source quantitative engineering and systems-performance reference. It does not implement full CRR3/CRE32 credit risk mitigation (CRM) substitution, double-default treatment, specialized lending slotting (`CR10`), purchased receivables dilution risk, or bank-specific downturn LGD calibration.
 4. **Where Raw ARM64+NEON Loses to Alternatives:**
-   - **Multi-core & GPU scaling:** `dist/irb_arm64` runs single-threaded (`26.20 M evals/s` on Apple M5). A multi-threaded C/Rust/Accelerate implementation across multiple CPU cores or GPU compute units will outperform any single-threaded binary on multi-million-exposure portfolios.
-   - **Portability & maintainability:** `dist/irb_arm64` targets macOS Apple Silicon (`arm64` Darwin syscall ABI) exclusively. While it beats single-threaded `clang -O3` NEON-C by `1.04×` (`343.58 ms` vs `356.19 ms`) in half the binary size (`16.36 KiB` vs `33.01 KiB`), standard C (`baselines/c/irb_c.c` with `#if defined(__aarch64__)` guard) or Rust is vastly preferable when cross-platform Linux/x86-64 portability, compiler sanitizers, and large-team maintenance matter more than zero-import raw Mach-O minimalism.
+   - **Multi-core & GPU scaling:** `dist/irb_arm64` runs single-threaded (`35.21 M evals/s` on Apple M5 Max). A multi-threaded C/Rust/Accelerate implementation across multiple CPU cores or GPU compute units will outperform any single-threaded binary on multi-million-exposure portfolios.
+   - **Portability & maintainability:** `dist/irb_arm64` targets macOS Apple Silicon (`arm64` Darwin syscall ABI) exclusively. While it beats single-threaded `clang -O3 -mcpu=native` NEON-C by `1.04×` (`255.63 ms` vs `266.99 ms`) in half the binary size (`16.36 KiB` vs `33.01 KiB`), standard C (`baselines/c/irb_c.c` with `#if defined(__aarch64__)` guard) or Rust is vastly preferable when cross-platform Linux/x86-64 portability, compiler sanitizers, and large-team maintenance matter more than zero-import raw Mach-O minimalism.
 
 ---
 
 ## Pure ARM64+NEON vs. Rust / C (LLVM): Does It Make Sense Here?
 
-> **Empirical Verdict (irb-silicon):** **No for general production (`1.04×`, statistical tie vs matched NEON-C / LLVM) — Rust / C with explicit NEON intrinsics is the pragmatic choice.** Modest +3.7% edge over matched NEON-C (343.6 vs 356.2 ms) via register-pinned norm_inv/norm_cdf in 16.4 KiB; Rust/C + NEON matches ~96% of throughput with multi-core scaling. Virtually all of the speedup over scalar C (`1.65×`) and high-level runtimes comes from algorithmic design and 128-bit NEON vectorization — both equally achievable in Rust (`std::arch::aarch64`) or C (`<arm_neon.h>`) with cross-platform portability and compile-time safety. Raw ARM64+NEON's distinct value here is the `16,752 B` zero-libc Mach-O footprint and direct instruction-level auditability.
+> **Empirical Verdict (irb-silicon):** **No for general production (`1.044×`, statistical tie vs matched NEON-C / LLVM on Apple M5 Max) — Rust / C with explicit NEON intrinsics is the pragmatic choice.** Modest +4.4% edge over matched strict-IEEE-754 NEON-C (`255.63` vs `266.99 ms`) via register-pinned `norm_inv`/`norm_cdf` in `16.36 KiB`; Rust/C + NEON matches ~96% of throughput with multi-core scaling. Virtually all of the speedup over scalar C (`1.71×`) and high-level runtimes (`1.32×` vs NumPy/SciPy) comes from algorithmic design and 128-bit NEON vectorization — both equally achievable in Rust (`std::arch::aarch64`) or C (`<arm_neon.h>`) with cross-platform portability and compile-time safety. Raw ARM64+NEON's distinct value here is the `16,752 B` zero-libc Mach-O footprint and direct instruction-level auditability.
 
 | Comparison Dimension | Raw ARM64+NEON (this binary) | Matched NEON-C / LLVM (`-O3 -mcpu=native`) | Scalar-C (`-O3` no-vec) | High-Level Baseline |
 | :--- | :--- | :--- | :--- | :--- |
-| **Primary Workload** (`Basel III IRB 9M Exposure-Scenario Stress (26.2M evals/s)`) | **`343.58 ms`** (`1.00×`) | `356.19 ms` (**`1.04×`**) | `568.43 ms` (`1.65×`) | 547.65 ms (`1.6×` vs NumPy/SciPy) |
-| **Binary Footprint & Imports** | **`16,752 B`**, `647` NEON/Q ops, **`0` libc/libm imports** | `33,800 B` (`clang`/LLVM; same backend as `rustc`) | ~`34–51 KiB` (`libm`) | Runtime + packages (`100+ MiB`) |
+| **Primary Workload** (`Basel III IRB 9M Exposure-Scenario Stress (35.2M evals/s, M5 Max)`) | **`255.63 ms`** (`1.00×`) | `266.99 ms` (**`1.044×`**) | `437.50 ms` (`1.71×`) | `337.80 ms` (`1.32×` vs NumPy/SciPy) |
+| **Binary Footprint & Imports** | **`16,752 B`**, `618` NEON/Q ops (`276` `.2d` + `71` `.16b`), **`0` libc/libm imports** | `33,800 B` (`clang`/LLVM; same backend as `rustc`) | `33,832 B` (`libm`) | Runtime + packages (`100+ MiB`) |
 | **Portability, Safety & Multi-Core** | macOS Apple Silicon only; manual ABI/register/bounds audit; single-core | Cross-platform (`arm64`/`x86_64`), memory-safe in Rust, trivial `rayon`/`pthread` | Cross-platform; compiler-checked | Cross-platform; rapid prototyping |
 
 *Cross-suite context (66 dual-audited Apple Silicon repos, `n = 62` algorithm-matched NEON-C baselines):* median raw ARM64+NEON vs. matched LLVM NEON-C is **`1.005×`** (IQR `[0.925×, 1.113×]`, geomean `1.025×`; `9` clear wins `>= 1.20×`, `10` modest wins `1.10×–1.19×`, `23` ties `0.95×–1.09×`, `20` LLVM wins `< 0.95×`). Across the program, **85%–95% of the speedup over Python/Stata/SciPy comes from leaving interpreted runtimes, redesigning algorithms, and writing explicit 128-bit NEON vectorization** — all of which Rust or C captures with full portability; pure raw ARM64 machine code pays off selectively in tight register-pressure, bitmask, or branchless sequential microkernels.

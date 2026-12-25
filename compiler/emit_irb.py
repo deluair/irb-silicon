@@ -807,20 +807,22 @@ def emit_vec_erf_small(a: AArch64Asm) -> None:
     """
     a.label("vec_erf_small")
     a.fmul_2d(1, 0, 0)  # v1 = x^2
-    # num = (((P1_4*x2 + P1_0)*x2 + P1_1)*x2 + P1_2)*x2 + P1_3
+    # num = (((P1_4*x2 + P1_0)*x2 + P1_1)*x2 + P1_2)*x2 + P1_3 (ping-pong, 0 mov)
     a.ldr_const(2, "P1_4")
+    cn, nn = 2, 3
     for idx in (0, 1, 2, 3):
-        a.ldr_const(3, f"P1_{idx}")
-        a.fmla_2d(3, 2, 1)
-        a.mov_16b(2, 3)
-    # den = (((x2 + Q1_0)*x2 + Q1_1)*x2 + Q1_2)*x2 + Q1_3
+        a.ldr_const(nn, f"P1_{idx}")
+        a.fmla_2d(nn, cn, 1)
+        cn, nn = nn, cn
+    # den = (((x2 + Q1_0)*x2 + Q1_1)*x2 + Q1_2)*x2 + Q1_3 (ping-pong, 0 mov)
     a.ldr_const(4, "Q1_0")
     a.fadd_2d(4, 1, 4)
+    cd, nd = 4, 5
     for idx in (1, 2, 3):
-        a.ldr_const(5, f"Q1_{idx}")
-        a.fmla_2d(5, 4, 1)
-        a.mov_16b(4, 5)
-    a.fdiv_2d(2, 2, 4)
+        a.ldr_const(nd, f"Q1_{idx}")
+        a.fmla_2d(nd, cd, 1)
+        cd, nd = nd, cd
+    a.fdiv_2d(2, cn, cd)
     a.fmul_2d(0, 0, 2)
     a.ret()
 
@@ -910,32 +912,33 @@ def emit_vec_erfc_pos(a: AArch64Asm) -> None:
     a.ldp_x_post(29, 30, SP, 16)
     a.ret()
 
-    # Fast path: both lanes in Region 2 (99% of Basel IRB inputs!)
+    # Fast path: both lanes in Region 2 (99% of Basel IRB inputs! tail-call erfc_eval_r2)
     a.label("erfc_only_r2")
     a.mov_16b(0, 8)
-    a.bl("erfc_eval_r2")
     a.ldp_x_post(29, 30, SP, 16)
-    a.ret()
+    a.b("erfc_eval_r2")
 
     # --- Helper: erfc_eval_r2(v0 = x) -> v0 ---
     # Clobbers v0..v7, v12, v13; preserves v8..v11!
     a.label("erfc_eval_r2")
     a.stp_x_pre(29, 30, SP, -16)
     a.mov_16b(12, 0)  # v12 = x
-    # num = P2[8]*x^8 + P2[0]*x^7 + ... + P2[7]
+    # num = P2[8]*x^8 + P2[0]*x^7 + ... + P2[7] (register ping-pong, 0 mov)
     a.ldr_const(1, "P2_8")
+    cn, nn = 1, 2
     for idx in range(8):
-        a.ldr_const(2, f"P2_{idx}")
-        a.fmla_2d(2, 1, 12)
-        a.mov_16b(1, 2)
-    # den = x + Q2[0], then Horner Q2[1..7]
+        a.ldr_const(nn, f"P2_{idx}")
+        a.fmla_2d(nn, cn, 12)
+        cn, nn = nn, cn
+    # den = x + Q2[0], then Horner Q2[1..7] (register ping-pong, 0 mov)
     a.ldr_const(3, "Q2_0")
     a.fadd_2d(3, 12, 3)
+    cd, nd = 3, 4
     for idx in range(1, 8):
-        a.ldr_const(4, f"Q2_{idx}")
-        a.fmla_2d(4, 3, 12)
-        a.mov_16b(3, 4)
-    a.fdiv_2d(13, 1, 3)  # v13 = P2/Q2
+        a.ldr_const(nd, f"Q2_{idx}")
+        a.fmla_2d(nd, cd, 12)
+        cd, nd = nd, cd
+    a.fdiv_2d(13, cn, cd)  # v13 = P2/Q2
 
     # Exact square split: ysq = trunc(x * 16) / 16
     a.ldr_const(1, "SIXTEEN")
@@ -971,17 +974,19 @@ def emit_vec_erfc_pos(a: AArch64Asm) -> None:
     a.fmul_2d(2, 12, 12)
     a.fdiv_2d(2, 1, 2)       # v2 = z
     a.ldr_const(3, "P3_5")
+    cn, nn = 3, 4
     for idx in range(5):
-        a.ldr_const(4, f"P3_{idx}")
-        a.fmla_2d(4, 3, 2)
-        a.mov_16b(3, 4)
+        a.ldr_const(nn, f"P3_{idx}")
+        a.fmla_2d(nn, cn, 2)
+        cn, nn = nn, cn
     a.ldr_const(5, "Q3_0")
     a.fadd_2d(5, 2, 5)
+    cd, nd = 5, 6
     for idx in range(1, 5):
-        a.ldr_const(6, f"Q3_{idx}")
-        a.fmla_2d(6, 5, 2)
-        a.mov_16b(5, 6)
-    a.fdiv_2d(3, 3, 5)       # P3/Q3
+        a.ldr_const(nd, f"Q3_{idx}")
+        a.fmla_2d(nd, cd, 2)
+        cd, nd = nd, cd
+    a.fdiv_2d(3, cn, cd)     # P3/Q3
     a.ldr_const(4, "INV_SQRTPI")
     a.fmls_2d(4, 2, 3)       # INV_SQRTPI - z * (P3/Q3)
     a.fdiv_2d(13, 4, 12)     # v13 = (...) / x
@@ -1087,19 +1092,21 @@ def emit_vec_phi_inv(a: AArch64Asm) -> None:
     a.fsub_2d(2, 17, 1)          # r = q - 0.5
     a.fmul_2d(3, 2, 2)           # r2 = r * r
     a.ldr_const(4, "ACK_A0")
+    cn, nn = 4, 5
     for idx in range(1, 6):
-        a.ldr_const(5, f"ACK_A{idx}")
-        a.fmla_2d(5, 4, 3)
-        a.mov_16b(4, 5)
-    a.fmul_2d(4, 4, 2)           # num * r
+        a.ldr_const(nn, f"ACK_A{idx}")
+        a.fmla_2d(nn, cn, 3)
+        cn, nn = nn, cn
+    a.fmul_2d(cn, cn, 2)         # num * r
     a.ldr_const(6, "ACK_B0")
+    cd, nd = 6, 7
     for idx in range(1, 5):
-        a.ldr_const(7, f"ACK_B{idx}")
-        a.fmla_2d(7, 6, 3)
-        a.mov_16b(6, 7)
-    a.ldr_const(7, "ONE")
-    a.fmla_2d(7, 6, 3)           # den
-    a.fdiv_2d(18, 4, 7)          # v18 = z_mid
+        a.ldr_const(nd, f"ACK_B{idx}")
+        a.fmla_2d(nd, cd, 3)
+        cd, nd = nd, cd
+    a.ldr_const(nd, "ONE")
+    a.fmla_2d(nd, cd, 3)         # den
+    a.fdiv_2d(18, cn, nd)        # v18 = z_mid
 
     # If neither lane is in low tail, skip tail Acklam!
     a.orr_reg(2, 0, 1)
@@ -1112,18 +1119,20 @@ def emit_vec_phi_inv(a: AArch64Asm) -> None:
     a.fmul_2d(0, 0, 1)
     a.fsqrt_2d(2, 0)             # t = sqrt(-2 * ln(q))
     a.ldr_const(4, "ACK_C0")
+    cn, nn = 4, 5
     for idx in range(1, 6):
-        a.ldr_const(5, f"ACK_C{idx}")
-        a.fmla_2d(5, 4, 2)
-        a.mov_16b(4, 5)
+        a.ldr_const(nn, f"ACK_C{idx}")
+        a.fmla_2d(nn, cn, 2)
+        cn, nn = nn, cn
     a.ldr_const(6, "ACK_D0")
+    cd, nd = 6, 7
     for idx in range(1, 4):
-        a.ldr_const(7, f"ACK_D{idx}")
-        a.fmla_2d(7, 6, 2)
-        a.mov_16b(6, 7)
-    a.ldr_const(7, "ONE")
-    a.fmla_2d(7, 6, 2)
-    a.fdiv_2d(0, 4, 7)           # v0 = z_tail
+        a.ldr_const(nd, f"ACK_D{idx}")
+        a.fmla_2d(nd, cd, 2)
+        cd, nd = nd, cd
+    a.ldr_const(nd, "ONE")
+    a.fmla_2d(nd, cd, 2)
+    a.fdiv_2d(0, cn, nd)         # v0 = z_tail
     a.mov_16b(1, 19)
     a.bsl_16b(1, 0, 18)
     a.mov_16b(18, 1)
@@ -1137,18 +1146,20 @@ def emit_vec_phi_inv(a: AArch64Asm) -> None:
     a.fmul_2d(0, 0, 1)
     a.fsqrt_2d(2, 0)
     a.ldr_const(4, "ACK_C0")
+    cn, nn = 4, 5
     for idx in range(1, 6):
-        a.ldr_const(5, f"ACK_C{idx}")
-        a.fmla_2d(5, 4, 2)
-        a.mov_16b(4, 5)
+        a.ldr_const(nn, f"ACK_C{idx}")
+        a.fmla_2d(nn, cn, 2)
+        cn, nn = nn, cn
     a.ldr_const(6, "ACK_D0")
+    cd, nd = 6, 7
     for idx in range(1, 4):
-        a.ldr_const(7, f"ACK_D{idx}")
-        a.fmla_2d(7, 6, 2)
-        a.mov_16b(6, 7)
-    a.ldr_const(7, "ONE")
-    a.fmla_2d(7, 6, 2)
-    a.fdiv_2d(18, 4, 7)          # v18 = z_tail <= 0
+        a.ldr_const(nd, f"ACK_D{idx}")
+        a.fmla_2d(nd, cd, 2)
+        cd, nd = nd, cd
+    a.ldr_const(nd, "ONE")
+    a.fmla_2d(nd, cd, 2)
+    a.fdiv_2d(18, cn, nd)        # v18 = z_tail <= 0
 
     # --- 1 Halley refinement step in left tail (z = v18 <= 0) ---
     a.label("pinv_halley")

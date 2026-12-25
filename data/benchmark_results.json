@@ -1,7 +1,7 @@
 {
-  "generated_utc": "2026-12-24T15:03:30Z",
+  "generated_utc": "2026-12-25T14:05:39Z",
   "platform": {
-    "cpu": "Apple M5",
+    "cpu": "Apple M5 Max",
     "arch": "arm64",
     "os": "macOS 27.3.1"
   },
@@ -9,11 +9,11 @@
     "irb_arm64": {
       "path": "dist/irb_arm64",
       "bytes": 16752,
-      "sha256": "f3d8f403cab8ece31508edd9f352f887777494cc24f4bbc073a427055c99a9f3",
+      "sha256": "282684c54ae05646781d7504bcbeabe1f48d01d86ac28374e96520d0d76b9255",
       "opcodes": {
-        "total_insns": 1329,
+        "total_insns": 1272,
         "neon_2d_insns": 276,
-        "neon_16b_insns": 127,
+        "neon_16b_insns": 71,
         "x18_hits": 0,
         "bad_or_udf_insns": 0
       }
@@ -21,12 +21,12 @@
     "irb_c_simd": {
       "path": "baselines/c/irb_c_simd",
       "bytes": 33800,
-      "sha256": "17c8ef2473091fd6c744799c02506680a3577b3dad10af14d12c70ada5d426aa"
+      "sha256": "3bfda73ab0c3bc19b4545b59d37c0504486092c1ebaff9f31153af3f27b0313d"
     },
     "irb_c": {
       "path": "baselines/c/irb_c",
       "bytes": 33832,
-      "sha256": "61ef93e934f44c025e5932e834ac9f682009aa77cacfb422bfdef752671e79e0"
+      "sha256": "544563b975accd4fcdfd9f5591dd6b26c3045ba676bf594a48af70cdc923ae65"
     }
   },
   "mpmath_50digit_audit": {
@@ -307,44 +307,44 @@
     "engines": {
       "irb_arm64": {
         "reps": 7,
-        "median_ns": 343583208,
-        "min_ns": 309249750,
-        "max_ns": 400982333,
-        "median_ms": 343.583,
-        "m_evals_per_sec": 26.195,
+        "median_ns": 255628916,
+        "min_ns": 255072875,
+        "max_ns": 268093875,
+        "median_ms": 255.629,
+        "m_evals_per_sec": 35.207,
         "cntfrq_hz": 24000000
       },
       "irb_c_simd": {
         "reps": 7,
-        "median_ns": 356186446,
-        "min_ns": 325588541,
-        "max_ns": 445400052,
-        "median_ms": 356.186,
-        "m_evals_per_sec": 25.268,
+        "median_ns": 266984916,
+        "min_ns": 266525945,
+        "max_ns": 267584976,
+        "median_ms": 266.985,
+        "m_evals_per_sec": 33.71,
         "cntfrq_hz": 1000000000
       },
       "irb_c": {
         "reps": 7,
-        "median_ns": 568433410,
-        "min_ns": 525504655,
-        "max_ns": 621880540,
-        "median_ms": 568.433,
-        "m_evals_per_sec": 15.833,
+        "median_ns": 437501291,
+        "min_ns": 436267422,
+        "max_ns": 438423944,
+        "median_ms": 437.501,
+        "m_evals_per_sec": 20.571,
         "cntfrq_hz": 1000000000
       },
       "python_scipy": {
         "reps": 7,
-        "median_ns": 547652834,
-        "min_ns": 445869334,
-        "max_ns": 607288000,
-        "median_ms": 547.653,
-        "m_evals_per_sec": 16.434
+        "median_ns": 337799958,
+        "min_ns": 335931791,
+        "max_ns": 342404250,
+        "median_ms": 337.8,
+        "m_evals_per_sec": 26.643
       }
     },
     "speedups": {
-      "arm64_vs_irb_c_simd": 1.037,
-      "arm64_vs_irb_c": 1.654,
-      "arm64_vs_python_scipy": 1.594
+      "arm64_vs_irb_c_simd": 1.044,
+      "arm64_vs_irb_c": 1.711,
+      "arm64_vs_python_scipy": 1.321
     },
     "scenario_summary": [
       {
@@ -451,44 +451,44 @@
     "engines": {
       "irb_arm64": {
         "reps": 7,
-        "median_ns": 36428583,
-        "min_ns": 35958041,
-        "max_ns": 37458250,
-        "median_ms": 36.429,
-        "m_evals_per_sec": 27.451,
+        "median_ns": 30701000,
+        "min_ns": 30575833,
+        "max_ns": 30745208,
+        "median_ms": 30.701,
+        "m_evals_per_sec": 32.572,
         "cntfrq_hz": 24000000
       },
       "irb_c_simd": {
         "reps": 7,
-        "median_ns": 37958784,
-        "min_ns": 37681108,
-        "max_ns": 39360843,
-        "median_ms": 37.959,
-        "m_evals_per_sec": 26.344,
+        "median_ns": 31827584,
+        "min_ns": 31694889,
+        "max_ns": 32608791,
+        "median_ms": 31.828,
+        "m_evals_per_sec": 31.419,
         "cntfrq_hz": 1000000000
       },
       "irb_c": {
         "reps": 7,
-        "median_ns": 62112313,
-        "min_ns": 60659112,
-        "max_ns": 65895742,
-        "median_ms": 62.112,
-        "m_evals_per_sec": 16.1,
+        "median_ns": 51734545,
+        "min_ns": 51678676,
+        "max_ns": 51927960,
+        "median_ms": 51.735,
+        "m_evals_per_sec": 19.329,
         "cntfrq_hz": 1000000000
       },
       "python_scipy": {
         "reps": 7,
-        "median_ns": 57805542,
-        "min_ns": 57045917,
-        "max_ns": 62611250,
-        "median_ms": 57.806,
-        "m_evals_per_sec": 17.299
+        "median_ns": 47658708,
+        "min_ns": 47208917,
+        "max_ns": 48129458,
+        "median_ms": 47.659,
+        "m_evals_per_sec": 20.983
       }
     },
     "speedups": {
-      "arm64_vs_irb_c_simd": 1.042,
-      "arm64_vs_irb_c": 1.705,
-      "arm64_vs_python_scipy": 1.587
+      "arm64_vs_irb_c_simd": 1.037,
+      "arm64_vs_irb_c": 1.685,
+      "arm64_vs_python_scipy": 1.552
     },
     "scenario_summary": [
       {
