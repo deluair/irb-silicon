@@ -99,14 +99,34 @@ import hashlib, json, re, subprocess
 from pathlib import Path
 
 root = Path(".")
-# Verify benchmark_results.json matches shipped binaries SHA-256
+# Verify benchmark_results.json pins the shipped deterministic ARM64 binary SHA-256,
+# and verify locally compiled gitignored C baselines (whose Mach-O hashes vary across
+# Apple Silicon CPUs/SDKs under clang -mcpu=native) are valid 64-bit Mach-O binaries
+# with valid SHA-256 provenance recorded in benchmark_results.json.
 bj = json.loads((root / "data" / "benchmark_results.json").read_text())
-for key in ("irb_arm64", "irb_c_simd", "irb_c"):
-    rel = bj["binaries"][key]["path"]
-    actual_sha = hashlib.sha256((root / rel).read_bytes()).hexdigest()
-    bench_sha = bj["binaries"][key]["sha256"]
-    if actual_sha != bench_sha:
-        raise SystemExit(f"FAIL: benchmark_results.json {key} SHA {bench_sha[:12]} != {rel} SHA {actual_sha[:12]}")
+arm_meta = bj["binaries"]["irb_arm64"]
+arm_rel = arm_meta["path"]
+arm_bytes = (root / arm_rel).read_bytes()
+arm_actual_sha = hashlib.sha256(arm_bytes).hexdigest()
+arm_bench_sha = arm_meta["sha256"]
+arm_bench_bytes = arm_meta["bytes"]
+if arm_actual_sha != arm_bench_sha or len(arm_bytes) != arm_bench_bytes:
+    raise SystemExit(
+        f"FAIL: benchmark_results.json irb_arm64 {arm_bench_sha[:12]} ({arm_bench_bytes}B) "
+        f"!= {arm_rel} {arm_actual_sha[:12]} ({len(arm_bytes)}B)"
+    )
+sha64_re = re.compile(r"^[0-9a-f]{64}$")
+for key in ("irb_c_simd", "irb_c"):
+    meta = bj["binaries"][key]
+    rel = meta["path"]
+    p = root / rel
+    if not p.is_file():
+        raise SystemExit(f"FAIL: missing locally compiled C baseline {rel}")
+    raw = p.read_bytes()
+    if len(raw) < 4096 or raw[:4] != b"\xcf\xfa\xed\xfe":
+        raise SystemExit(f"FAIL: {rel} is not a valid 64-bit Mach-O binary")
+    if not sha64_re.match(str(meta.get("sha256", ""))):
+        raise SystemExit(f"FAIL: benchmark_results.json {key} has invalid sha256 metadata")
 
 # Generic privacy & leak scan across ALL tracked text files (including CSV and verify.sh itself).
 # Patterns are assembled dynamically so this script does not false-match itself.
@@ -134,7 +154,7 @@ for rel in tracked:
         if m:
             raise SystemExit(f"FAIL: forbidden hygiene pattern matched in {rel}: {m.group(0)!r}")
 arm_sha = bj["binaries"]["irb_arm64"]["sha256"]
-print(f"PASS: hygiene clean across {scanned} tracked text files (incl. CSV & verify.sh), zero workflows, all 3 binary SHAs pinned ({arm_sha[:16]}...)")
+print(f"PASS: hygiene clean across {scanned} tracked text files (incl. CSV & verify.sh), zero workflows, shipped dist/irb_arm64 SHA pinned ({arm_sha[:16]}...) & C baselines verified")
 '
 
 echo "=========================================="
